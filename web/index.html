@@ -89,31 +89,42 @@ button.act:disabled { opacity: 0.5; cursor: wait; }
 .badge.off { background: rgba(100,116,139,.2); color: #cbd5e1; }
 .badge.err { background: rgba(248,113,113,.12); color: var(--err); border-color: rgba(248,113,113,.4); }
 button.power {
-  width: 100%;
-  margin-top: 12px;
-  padding: 16px;
-  border-radius: 12px;
-  font-size: 20px;
+  width: auto;
+  min-width: 170px;
+  margin-top: 0;
+  padding: 7px 16px;
+  border-radius: 9px;
+  font-size: 14px;
   font-weight: 700;
-  letter-spacing: 1px;
-  border: 2px solid var(--border);
+  letter-spacing: .8px;
+  border: 1px solid var(--border);
   background: var(--panel2);
   color: #cbd5e1;
   cursor: pointer;
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: 8px;
   transition: background .15s, border-color .15s;
 }
-button.power .dot { width: 12px; height: 12px; border-radius: 50%; background: currentColor; display: inline-block; }
+button.power .dot { width: 9px; height: 9px; border-radius: 50%; background: currentColor; display: inline-block; }
 button.power.on { background: rgba(34,197,94,.18); border-color: var(--on); color: var(--on); box-shadow: 0 0 18px rgba(34,197,94,.18); }
 button.power.off { background: rgba(100,116,139,.15); border-color: #475569; color: #cbd5e1; }
 button.power.offline { opacity: .55; cursor: not-allowed; }
 button.power:disabled { opacity: .6; cursor: wait; }
 .errmsg { color: var(--err); font-size: 13px; margin-top: 8px; word-break: break-word; }
-details.more { margin-top: 12px; }
-details.more > summary { cursor: pointer; color: var(--accent); font-size: 13px; }
+.ctlbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.sumlink { color: var(--accent); font-size: 13px; cursor: pointer; padding: 8px 6px 8px 0; user-select: none; }
+.sumlink:hover { text-decoration: underline; }
+.morebody { margin-top: 8px; }
 details.raw { margin-top: 10px; }
 details.raw summary { cursor: pointer; color: var(--muted); font-size: 13px; }
 details pre {
@@ -354,9 +365,12 @@ td .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; word
         '<div class="row"><div><div class="name">' + esc(dev.name) + '</div>' +
         '<div class="sub">' + esc(dev.id) + '</div></div>' +
         '<span class="badge">…</span></div>' +
-        '<button class="power" type="button"><span class="dot"></span><span class="ptxt">SPRAWDZAM…</span></button>' +
+        '<div class="ctlbar">' +
+          '<span class="sumlink" role="button" tabindex="0">' + (ui.open ? 'Szczegóły ▴' : 'Szczegóły ▾') + '</span>' +
+          '<button class="power" type="button"><span class="dot"></span><span class="ptxt">SPRAWDZAM…</span></button>' +
+        '</div>' +
         '<div class="errmsg" hidden></div>' +
-        '<details class="more"' + (ui.open ? ' open' : '') + '><summary>Szczegóły</summary>' +
+        '<div class="morebody"' + (ui.open ? '' : ' hidden') + '>' +
           '<div class="tiles">' +
             '<div class="tile"><div class="lbl">Moc</div><div class="val" data-f="power">—</div></div>' +
             '<div class="tile"><div class="lbl">Napięcie</div><div class="val" data-f="voltage">—</div></div>' +
@@ -379,7 +393,7 @@ td .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; word
             '<span class="legend-on">■ włączony</span> <span class="legend-off">■ wyłączony</span></div>' +
             '<canvas class="hourly"></canvas></div>' +
           '<div class="raw"><details><summary>Surowy stan (dps)</summary><pre></pre></details></div>' +
-        '</details></div>';
+        '</div></div>';
     });
     box.innerHTML = html;
     var cards = box.querySelectorAll('.device');
@@ -413,13 +427,19 @@ td .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; word
             .catch(function (e) { alert('Błąd: ' + e.message); })
             .then(function () { b.disabled = false; });
         });
-        var det = card.querySelector('details.more');
-        det.addEventListener('toggle', function () {
-          ui.open = det.open;
-          if (det.open) {
+        var sum = card.querySelector('.sumlink');
+        function toggleMore() {
+          ui.open = !ui.open;
+          card.querySelector('.morebody').hidden = !ui.open;
+          sum.textContent = ui.open ? 'Szczegóły ▴' : 'Szczegóły ▾';
+          if (ui.open) {
             if (ui.history) drawCharts(id);
             loadHistory(id);
           }
+        }
+        sum.addEventListener('click', toggleMore);
+        sum.addEventListener('keydown', function (e) {
+          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleMore(); }
         });
       })(cards[i]);
     }
@@ -750,8 +770,7 @@ td .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; word
     var ui = getUi(id);
     var hist = ui.history;
     if (!hist) return;
-    var det = card.querySelector('details.more');
-    if (!det || !det.open) return;
+    if (!ui.open) return;
     ui.drawnAt = ui.historyAt;
     var series = hist.samples || [];
     var tEnd = hist.now || (series.length ? series[series.length - 1][0] : 0);
