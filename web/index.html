@@ -7,37 +7,63 @@
 <style>
 :root {
   --bg: #0f172a;
+  --head: #0b1222;
   --panel: #16213b;
   --panel2: #1d2a47;
+  --input-bg: #0b1222;
   --border: #2b3a5c;
   --text: #e6edf7;
   --muted: #94a3b8;
   --accent: #2dd4bf;
   --accent2: #14b8a6;
+  --accent-text: #06241f;
+  --grid: #2b3a5c;
+  --axis: #94a3b8;
   --on: #22c55e;
   --off: #64748b;
   --err: #f87171;
   --warn: #fbbf24;
+}
+body.light {
+  --bg: #eef2f7;
+  --head: #ffffff;
+  --panel: #ffffff;
+  --panel2: #eef2f7;
+  --input-bg: #f8fafc;
+  --border: #cbd5e1;
+  --text: #0f172a;
+  --muted: #64748b;
+  --grid: #cbd5e1;
+  --axis: #64748b;
+  --on: #16a34a;
+  --err: #dc2626;
+  --warn: #b45309;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body {
   margin: 0;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  background: var(--bg);
+  background-color: var(--bg);
   color: var(--text);
   font-size: 15px;
+  background-size: cover;
+  background-position: center;
+  background-attachment: fixed;
+  background-repeat: no-repeat;
+  min-height: 100vh;
 }
 header {
   display: flex;
   align-items: center;
   gap: 18px;
   padding: 14px 20px;
-  background: #0b1222;
+  background: var(--head);
   border-bottom: 1px solid var(--border);
   flex-wrap: wrap;
 }
 header h1 { margin: 0; font-size: 20px; letter-spacing: 1px; color: var(--accent); }
+header .version { color: var(--muted); font-size: 12px; margin-left: -12px; }
 nav { display: flex; gap: 8px; }
 nav button {
   background: transparent;
@@ -48,7 +74,7 @@ nav button {
   cursor: pointer;
   font-size: 14px;
 }
-nav button.active { background: var(--accent); color: #06241f; border-color: var(--accent); font-weight: 600; }
+nav button.active { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; }
 main { padding: 20px; max-width: 1400px; margin: 0 auto; }
 .toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
 button.act {
@@ -61,7 +87,7 @@ button.act {
   font-size: 14px;
 }
 button.act:hover { border-color: var(--accent); }
-button.act.primary { background: var(--accent); color: #06241f; border-color: var(--accent); font-weight: 600; }
+button.act.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; }
 button.act.danger { border-color: #7f1d1d; color: #fca5a5; }
 button.act:disabled { opacity: 0.5; cursor: wait; }
 .muted { color: var(--muted); font-size: 13px; }
@@ -122,8 +148,9 @@ button.power.off.armed {
   box-shadow: 0 0 0 3px rgba(251,191,36,.35);
 }
 button.power .dot { width: 9px; height: 9px; border-radius: 50%; background: currentColor; display: inline-block; }
-button.power.on { background: rgba(34,197,94,.18); border-color: var(--on); color: var(--on); box-shadow: 0 0 18px rgba(34,197,94,.18); }
+button.power.on { background: var(--accent); border-color: var(--accent); color: var(--accent-text); box-shadow: 0 0 16px rgba(45,212,191,.25); }
 button.power.off { background: rgba(100,116,139,.15); border-color: #475569; color: #cbd5e1; }
+body.light button.power.off { background: #e2e8f0; border-color: #94a3b8; color: #334155; }
 button.power.offline { opacity: .55; cursor: not-allowed; }
 button.power:disabled { opacity: .6; cursor: wait; }
 .errmsg { color: var(--err); font-size: 13px; margin-top: 8px; word-break: break-word; }
@@ -142,7 +169,7 @@ button.power:disabled { opacity: .6; cursor: wait; }
 details.raw { margin-top: 10px; }
 details.raw summary { cursor: pointer; color: var(--muted); font-size: 13px; }
 details pre {
-  background: #0b1222;
+  background: var(--input-bg);
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 8px;
@@ -178,7 +205,7 @@ button.range {
   font-size: 12px;
   cursor: pointer;
 }
-button.range.active { background: var(--accent); color: #06241f; border-color: var(--accent); font-weight: 600; }
+button.range.active { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; }
 .chartwrap { margin-top: 10px; }
 .chartlbl { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
 .legend-on { color: var(--on); }
@@ -187,7 +214,7 @@ button.range.active { background: var(--accent); color: #06241f; border-color: v
 canvas.chart, canvas.hourly {
   display: block;
   width: 100%;
-  background: #0b1222;
+  background: var(--input-bg);
   border: 1px solid var(--border);
   border-radius: 8px;
 }
@@ -195,7 +222,7 @@ canvas.hourly { cursor: crosshair; }
 .formgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
 label.field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
 input, select, textarea {
-  background: #0b1222;
+  background: var(--input-bg);
   color: var(--text);
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -257,6 +284,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
 <body>
 <header>
   <h1>TUYA-RPI</h1>
+  <span id="appVersion" class="version"></span>
   <nav>
     <button id="tabDevices" class="active" type="button">Urządzenia</button>
     <button id="tabAdmin" type="button">Administracja</button>
@@ -354,6 +382,32 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
         </label>
         <button id="btnSaveSettings" class="act primary" type="button" style="align-self:flex-end">Zapisz ustawienia</button>
         <span id="settingsInfo" class="msg"></span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Wygląd</h2>
+      <div class="formgrid">
+        <label class="field">Motyw
+          <select id="fTheme">
+            <option value="dark">Ciemny</option>
+            <option value="light">Jasny</option>
+          </select>
+        </label>
+        <label class="field">Kolor przycisków
+          <span style="display:flex;gap:8px;align-items:center">
+            <input id="fAccent" type="color" value="#2dd4bf" style="width:52px;height:40px;padding:2px;flex:none">
+            <input id="fAccentHex" type="text" value="#2dd4bf" maxlength="7" style="flex:1;min-width:0" autocomplete="off">
+          </span>
+        </label>
+        <label class="field">Obrazek tła (PNG / JPEG / WebP / GIF, max 3 MB)
+          <input id="fBgFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif">
+        </label>
+      </div>
+      <div class="toolbar" style="margin-top:12px;margin-bottom:0">
+        <button id="btnSaveAppearance" class="act primary" type="button">Zapisz wygląd</button>
+        <button id="btnRemoveBg" class="act danger" type="button">Usuń tło</button>
+        <span id="appearanceInfo" class="msg"></span>
       </div>
     </div>
 
@@ -613,6 +667,48 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
 
   var C_GRID = '#2b3a5c';
   var C_AXIS = '#94a3b8';
+  var appearance = { theme: 'dark', accent: '#2dd4bf', background: '' };
+
+  function cssVar(name, fallback) {
+    try {
+      var v = getComputedStyle(document.body).getPropertyValue(name).trim();
+      return v || fallback;
+    } catch (e) { return fallback; }
+  }
+
+  function hexLum(hex) {
+    var m = /^#([0-9a-fA-F]{6})$/.exec(hex || '');
+    if (!m) return 0.5;
+    var n = parseInt(m[1], 16);
+    var r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+    return (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  }
+
+  function applyAppearance(s) {
+    s = s || {};
+    appearance = {
+      theme: s.theme === 'light' ? 'light' : 'dark',
+      accent: /^#[0-9a-fA-F]{6}$/.test(s.accent || '') ? s.accent.toLowerCase() : '#2dd4bf',
+      background: s.background || ''
+    };
+    document.body.className = appearance.theme === 'light' ? 'light' : '';
+    document.documentElement.style.setProperty('--accent', appearance.accent);
+    document.documentElement.style.setProperty('--accent-text', hexLum(appearance.accent) > 0.55 ? '#06241f' : '#ffffff');
+    if (appearance.background) {
+      document.body.style.backgroundImage = "url('/api/background?v=" + Date.now() + "')";
+    } else {
+      document.body.style.backgroundImage = '';
+    }
+    C_GRID = cssVar('--grid', '#2b3a5c');
+    C_AXIS = cssVar('--axis', '#94a3b8');
+    $('fTheme').value = appearance.theme;
+    $('fAccent').value = appearance.accent;
+    $('fAccentHex').value = appearance.accent;
+    config.forEach(function (dev) {
+      var ui = getUi(dev.id);
+      if (ui.open && ui.history) drawCharts(dev.id);
+    });
+  }
 
   function prepCanvas(c, h) {
     if (!c) return null;
@@ -1236,6 +1332,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     return api('/api/settings').then(function (j) {
       var s = j.settings || {};
       $('fSample').value = s.sample_seconds || 60;
+      applyAppearance(s);
     }).catch(function () {});
   }
 
@@ -1255,6 +1352,65 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
 
   $('btnImport').addEventListener('click', function () { importDevices(); });
   $('btnSaveSettings').addEventListener('click', saveSettings);
+  $('fAccent').addEventListener('input', function () {
+    $('fAccentHex').value = this.value;
+  });
+  $('fAccentHex').addEventListener('input', function () {
+    var v = this.value.trim();
+    if (/^#[0-9a-fA-F]{6}$/.test(v)) $('fAccent').value = v;
+  });
+  $('btnSaveAppearance').addEventListener('click', function () {
+    var theme = $('fTheme').value === 'light' ? 'light' : 'dark';
+    var accent = $('fAccentHex').value.trim();
+    if (!/^#[0-9a-fA-F]{6}$/.test(accent)) {
+      showMsg($('appearanceInfo'), 'Kolor musi być w formacie #rrggbb.', false);
+      return;
+    }
+    api('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ theme: theme, accent: accent }) })
+      .then(function (j) {
+        applyAppearance(j.settings);
+        showMsg($('appearanceInfo'), 'Zapisano wygląd.', true);
+      })
+      .catch(function (e) { showMsg($('appearanceInfo'), e.message, false); });
+  });
+  $('btnRemoveBg').addEventListener('click', function () {
+    if (!confirm('Usunąć obrazek tła?')) return;
+    api('/api/background', { method: 'DELETE' })
+      .then(function (j) {
+        applyAppearance(j.settings);
+        showMsg($('appearanceInfo'), 'Usunięto tło.', true);
+      })
+      .catch(function (e) { showMsg($('appearanceInfo'), e.message, false); });
+  });
+  $('fBgFile').addEventListener('change', function () {
+    var file = this.files && this.files[0];
+    if (!file) return;
+    var input = this;
+    if (file.size > 3 * 1024 * 1024) {
+      showMsg($('appearanceInfo'), 'Plik za duży (max 3 MB).', false);
+      input.value = '';
+      return;
+    }
+    showMsg($('appearanceInfo'), 'Wgrywam obrazek…', true);
+    var reader = new FileReader();
+    reader.onload = function () {
+      api('/api/background', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ data: String(reader.result || '') }) })
+        .then(function (j) {
+          applyAppearance(j.settings);
+          showMsg($('appearanceInfo'), 'Zapisano tło (' + file.name + ').', true);
+          input.value = '';
+        })
+        .catch(function (e) {
+          showMsg($('appearanceInfo'), e.message, false);
+          input.value = '';
+        });
+    };
+    reader.onerror = function () {
+      showMsg($('appearanceInfo'), 'Nie udało się odczytać pliku.', false);
+      input.value = '';
+    };
+    reader.readAsDataURL(file);
+  });
 
   var resizeTimer = null;
   window.addEventListener('resize', function () {
@@ -1270,6 +1426,9 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
   loadConfig().then(function () {
     loadSettings();
     loadStatus();
+    api('/api/health').then(function (j) {
+      if (j.version) $('appVersion').textContent = 'v' + j.version;
+    }).catch(function () {});
     timer = setInterval(function () {
       if (!document.hidden) loadStatus();
     }, 5000);

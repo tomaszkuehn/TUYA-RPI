@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
+import base64
 import json
 import math
 import os
+import re
 import signal
 import socketserver
 import threading
@@ -17,6 +19,7 @@ except ImportError:
 import tuya_proto
 from tuya_proto import TuyaClient, TuyaError, energy_from_dps
 
+VERSION = "0.1.0"
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(BASE_DIR, "web")
 DATA_DIR = os.environ.get("TUYA_DATA_DIR", os.path.join(BASE_DIR, "data"))
@@ -24,11 +27,13 @@ DEVICES_FILE = os.path.join(DATA_DIR, "devices.json")
 HISTORY_DIR = os.path.join(DATA_DIR, "history")
 OFFSETS_FILE = os.path.join(DATA_DIR, "energy_offsets.json")
 SETTINGS_FILE = os.path.join(DATA_DIR, "settings.json")
+BACKGROUND_FILE = os.path.join(DATA_DIR, "background.img")
+BG_MIMES = ("image/png", "image/jpeg", "image/webp", "image/gif")
 HISTORY_LOCK = threading.Lock()
 DATA_LOCK = threading.Lock()
 DEVICE_LOCKS = {}
 DEVICE_LOCKS_LOCK = threading.Lock()
-MAX_BODY = 1024 * 256
+MAX_BODY = 1024 * 1024 * 4
 try:
     SAMPLE_SECONDS = int(float(os.environ.get("TUYA_SAMPLE_SECONDS", "60")))
 except Exception:
@@ -105,7 +110,7 @@ def save_offsets(data):
 
 
 def load_settings():
-    default = {"sample_seconds": SAMPLE_SECONDS}
+    default = {"sample_seconds": SAMPLE_SECONDS, "theme": "dark", "accent": "#2dd4bf", "background": ""}
     try:
         with open(SETTINGS_FILE, "r", encoding="utf-8") as f:
             data = json.load(f)
@@ -123,6 +128,15 @@ def load_settings():
         out["sample_seconds"] = v
     except Exception:
         pass
+    theme = data.get("theme")
+    if theme in ("dark", "light"):
+        out["theme"] = theme
+    accent = data.get("accent")
+    if isinstance(accent, str) and re.match(r"^#[0-9a-fA-F]{6}$", accent):
+        out["accent"] = accent.lower()
+    bg = data.get("background")
+    if isinstance(bg, str) and bg in BG_MIMES and os.path.exists(BACKGROUND_FILE):
+        out["background"] = bg
     return out
 
 
@@ -783,13 +797,33 @@ class Handler(BaseHTTPRequestHandler):
             self._html(os.path.join(WEB_DIR, "index.html"))
             return
         if path == "/api/health":
-            self._json(200, {"ok": True, "devices": len(load_devices()), "data_file": DEVICES_FILE})
+            self._json(200, {"ok": True, "version": VERSION, "devices": len(load_devices()), "data_file": DEVICES_FILE})
             return
         if path == "/api/devices":
             self._json(200, {"ok": True, "devices": load_devices()})
             return
         if path == "/api/settings":
             self._json(200, {"ok": True, "settings": load_settings()})
+            return
+        if path == "/api/background":
+            settings = load_settings()
+            mime = settings.get("background") or ""
+            if mime not in BG_MIMES or not os.path.exists(BACKGROUND_FILE):
+                self._json(404, {"ok": False, "error": "brak tla"})
+                return
+            try:
+                with open(BACKGROUND_FILE, "rb") as f:
+                    body = f.read()
+            except Exception:
+                self._json(404, {"ok": False, "error": "brak tla"})
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", mime)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self._cors()
+            self.end_headers()
+            self.wfile.write(body)
             return
         if path == "/api/status":
             devices = load_devices()
@@ -842,17 +876,59 @@ class Handler(BaseHTTPRequestHandler):
             self._json(400, {"ok": False, "error": str(e)})
             return
         if path == "/api/settings":
-            try:
-                v = int(round(float(data.get("sample_seconds"))))
-            except Exception:
-                self._json(400, {"ok": False, "error": "podaj sample_seconds (liczba sekund)"})
-                return
-            if v < 5 or v > 3600:
-                self._json(400, {"ok": False, "error": "sample_seconds musi byc w zakresie 5..3600"})
-                return
             with HISTORY_LOCK:
                 cur = load_settings()
-                cur["sample_seconds"] = v
+                if "sample_seconds" in data:
+                    try:
+                        v = int(round(float(data.get("sample_seconds"))))
+                    except Exception:
+                        self._json(400, {"ok": False, "error": "podaj sample_seconds (liczba sekund)"})
+                        return
+                    if v < 5 or v > 3600:
+                        self._json(400, {"ok": False, "error": "sample_seconds musi byc w zakresie 5..3600"})
+                        return
+                    cur["sample_seconds"] = v
+                if "theme" in data:
+                    if data.get("theme") not in ("dark", "light"):
+                        self._json(400, {"ok": False, "error": "theme musi byc dark lub light"})
+                        return
+                    cur["theme"] = data.get("theme")
+                if "accent" in data:
+                    accent = data.get("accent")
+                    if not isinstance(accent, str) or not re.match(r"^#[0-9a-fA-F]{6}$", accent):
+                        self._json(400, {"ok": False, "error": "accent musi byc kolorem #rrggbb"})
+                        return
+                    cur["accent"] = accent.lower()
+                save_settings(cur)
+            self._json(200, {"ok": True, "settings": cur})
+            return
+        if path == "/api/background":
+            raw = data.get("data")
+            if not isinstance(raw, str):
+                self._json(400, {"ok": False, "error": "brak pola data (data URL obrazka)"})
+                return
+            m = re.match(r"^data:(image/(?:png|jpeg|webp|gif));base64,(.+)$", raw.strip(), re.S)
+            if not m:
+                self._json(400, {"ok": False, "error": "obrazek musi byc PNG, JPEG, WebP lub GIF (data URL base64)"})
+                return
+            mime = m.group(1)
+            try:
+                blob = base64.b64decode(m.group(2))
+            except Exception:
+                self._json(400, {"ok": False, "error": "niepoprawne base64"})
+                return
+            if len(blob) < 1 or len(blob) > 3 * 1024 * 1024:
+                self._json(400, {"ok": False, "error": "obrazek musi miec od 1 B do 3 MB"})
+                return
+            if not os.path.isdir(DATA_DIR):
+                os.makedirs(DATA_DIR)
+            tmp = BACKGROUND_FILE + ".tmp"
+            with open(tmp, "wb") as f:
+                f.write(blob)
+            os.replace(tmp, BACKGROUND_FILE)
+            with HISTORY_LOCK:
+                cur = load_settings()
+                cur["background"] = mime
                 save_settings(cur)
             self._json(200, {"ok": True, "settings": cur})
             return
@@ -961,6 +1037,18 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_DELETE(self):
         path = self.path.split("?")[0].rstrip("/")
+        if path == "/api/background":
+            try:
+                if os.path.exists(BACKGROUND_FILE):
+                    os.remove(BACKGROUND_FILE)
+            except Exception:
+                pass
+            with HISTORY_LOCK:
+                cur = load_settings()
+                cur["background"] = ""
+                save_settings(cur)
+            self._json(200, {"ok": True, "settings": cur})
+            return
         if path.startswith("/api/devices/"):
             dev_id = unquote(path[len("/api/devices/"):])
             with DATA_LOCK:
@@ -987,7 +1075,7 @@ def main():
         migrate_legacy_history(load_devices())
     except Exception:
         pass
-    print("TUYA-RPI na http://%s:%d (dane: %s)" % (host, port, DEVICES_FILE))
+    print("TUYA-RPI %s na http://%s:%d (dane: %s)" % (VERSION, host, port, DEVICES_FILE))
     def _stop(signum, frame):
         try:
             flush_all()

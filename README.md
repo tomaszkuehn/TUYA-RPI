@@ -65,6 +65,14 @@ Panel: `http://<IP-RPi>:8090/`. Dane urządzeń: `/opt/TUYA-RPI/data/devices.jso
 ]
 ```
 
+## Wersjonowanie
+
+Wersja aplikacji jest w `app.py` (`VERSION`) i jest zwracana przez `GET /api/health` oraz pokazywana w nagłówku panelu (`v0.x.y`).
+
+- Format: `MAJOR.MINOR.PATCH` (SemVer).
+- Przy każdym commicie zwiększany jest `PATCH` (np. `0.1.0` → `0.1.1`); `MINOR` przy większej funkcji w ramach `0.x`.
+- `MAJOR` (np. `1.0.0`) i pełne wydania tylko po zgodzie właściciela.
+
 ## API
 
 | Metoda | Ścieżka | Opis |
