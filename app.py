@@ -2,6 +2,7 @@
 import json
 import math
 import os
+import signal
 import socketserver
 import threading
 import time
@@ -40,6 +41,22 @@ except Exception:
     HISTORY_DAYS = 7.0
 if HISTORY_DAYS < 1:
     HISTORY_DAYS = 1.0
+try:
+    FLUSH_INTERVAL = float(os.environ.get("TUYA_FLUSH_SECONDS", "900"))
+except Exception:
+    FLUSH_INTERVAL = 900.0
+if FLUSH_INTERVAL < 10:
+    FLUSH_INTERVAL = 10.0
+try:
+    FLUSH_BYTES = int(os.environ.get("TUYA_FLUSH_BYTES", "8192"))
+except Exception:
+    FLUSH_BYTES = 8192
+if FLUSH_BYTES < 256:
+    FLUSH_BYTES = 256
+_HIST_CACHE = {}
+_HIST_BUF = {}
+_HIST_BYTES = {}
+_HIST_LAST_FLUSH = {}
 
 
 def get_lock(device_id):
@@ -201,29 +218,153 @@ def total_energy_wh(raw, end_ts):
     return sum(integrate_power_wh(raw, 0, end_ts).values())
 
 
-def history_path(dev_id):
-    safe = "".join(c if (c.isalnum() or c in "-_") else "_" for c in dev_id)
-    return os.path.join(HISTORY_DIR, safe + ".json")
+def _safe_id(dev_id):
+    return "".join(c if (c.isalnum() or c in "-_") else "_" for c in dev_id)
 
 
-def load_history(dev_id):
-    try:
-        with open(history_path(dev_id), "r", encoding="utf-8") as f:
-            data = json.load(f)
-        if isinstance(data, dict) and isinstance(data.get("samples"), list):
-            return data
-    except Exception:
-        pass
-    return {"samples": []}
+def history_file_path(dev_id, ts):
+    day = time.strftime("%Y%m%d", time.localtime(ts))
+    return os.path.join(HISTORY_DIR, "%s-%s.jsonl" % (_safe_id(dev_id), day))
 
 
-def save_history(dev_id, data):
+def _append_lines(path, lines):
     if not os.path.isdir(HISTORY_DIR):
         os.makedirs(HISTORY_DIR)
-    tmp = history_path(dev_id) + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
-    os.replace(tmp, history_path(dev_id))
+    with open(path, "a", encoding="utf-8") as f:
+        f.write("".join(lines))
+        f.flush()
+        try:
+            os.fsync(f.fileno())
+        except Exception:
+            pass
+
+
+def _read_jsonl_files(dev_id):
+    safe = _safe_id(dev_id)
+    samples = []
+    if not os.path.isdir(HISTORY_DIR):
+        return samples
+    try:
+        names = sorted(os.listdir(HISTORY_DIR))
+    except Exception:
+        return samples
+    prefix = safe + "-"
+    for fn in names:
+        if not (fn.startswith(prefix) and fn.endswith(".jsonl")):
+            continue
+        try:
+            with open(os.path.join(HISTORY_DIR, fn), "r", encoding="utf-8") as f:
+                for line in f:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        s = json.loads(line)
+                    except Exception:
+                        continue
+                    if isinstance(s, list) and len(s) >= 6:
+                        samples.append(s)
+        except Exception:
+            pass
+    samples.sort(key=lambda s: s[0])
+    return samples
+
+
+def _get_history_locked(dev_id):
+    if dev_id not in _HIST_CACHE:
+        samples = _read_jsonl_files(dev_id)
+        cutoff = int(time.time()) - int(HISTORY_DAYS * 86400)
+        if samples and samples[0][0] < cutoff:
+            samples = [s for s in samples if s[0] >= cutoff]
+        _HIST_CACHE[dev_id] = samples
+    return _HIST_CACHE[dev_id]
+
+
+def get_history(dev_id):
+    with HISTORY_LOCK:
+        return list(_get_history_locked(dev_id))
+
+
+def _flush_locked(dev_id):
+    buf = _HIST_BUF.get(dev_id) or []
+    _HIST_LAST_FLUSH[dev_id] = time.time()
+    _HIST_BYTES[dev_id] = 0
+    if not buf:
+        return
+    _HIST_BUF[dev_id] = []
+    groups = {}
+    for s in buf:
+        p = history_file_path(dev_id, s[0])
+        groups.setdefault(p, []).append(json.dumps(s, separators=(",", ":")))
+    for p in groups:
+        try:
+            _append_lines(p, [line + "\n" for line in groups[p]])
+        except Exception:
+            pass
+
+
+def flush_all():
+    with HISTORY_LOCK:
+        for dev_id in list(_HIST_BUF.keys()):
+            _flush_locked(dev_id)
+
+
+def _cleanup_old_files_locked():
+    if not os.path.isdir(HISTORY_DIR):
+        return
+    limit_ts = time.time() - HISTORY_DAYS * 86400 - 86400
+    limit_day = time.strftime("%Y%m%d", time.localtime(limit_ts))
+    try:
+        names = os.listdir(HISTORY_DIR)
+    except Exception:
+        return
+    for fn in names:
+        if fn.endswith(".jsonl") and len(fn) > 14:
+            day = fn[-14:-6]
+            if day.isdigit() and day < limit_day:
+                try:
+                    os.remove(os.path.join(HISTORY_DIR, fn))
+                except Exception:
+                    pass
+
+
+def migrate_legacy_history(devices=None):
+    if not os.path.isdir(HISTORY_DIR):
+        return
+    try:
+        names = os.listdir(HISTORY_DIR)
+    except Exception:
+        return
+    id_map = {}
+    for d in (devices or []):
+        try:
+            id_map[_safe_id(d["id"])] = d["id"]
+        except Exception:
+            pass
+    for fn in names:
+        if not fn.endswith(".json"):
+            continue
+        path = os.path.join(HISTORY_DIR, fn)
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            samples = data.get("samples") if isinstance(data, dict) else None
+            if not isinstance(samples, list):
+                continue
+            base = fn[:-5]
+            dev_id = id_map.get(base, base)
+            groups = {}
+            for s in samples:
+                if not (isinstance(s, list) and len(s) >= 6 and isinstance(s[0], (int, float))):
+                    continue
+                s = list(s[:6])
+                p = history_file_path(dev_id, s[0])
+                groups.setdefault(p, []).append(json.dumps(s, separators=(",", ":")) + "\n")
+            for p in groups:
+                _append_lines(p, groups[p])
+            os.remove(path)
+        except Exception:
+            pass
 
 
 def raw_energy_wh(dps):
@@ -248,17 +389,29 @@ def record_sample(dev_id, st):
               en.get("power_w"), en.get("voltage_v"), en.get("current_a"),
               raw_energy_wh(dps)]
     with HISTORY_LOCK:
-        hist = load_history(dev_id)
-        samples = hist.get("samples") or []
+        samples = _get_history_locked(dev_id)
         if samples and isinstance(samples[-1], list) and samples[-1][0] == ts:
             samples[-1] = sample
+            buf = _HIST_BUF.get(dev_id) or []
+            if buf and isinstance(buf[-1], list) and buf[-1][0] == ts:
+                buf[-1] = sample
+            else:
+                buf.append(sample)
         else:
             samples.append(sample)
+            _HIST_BUF.setdefault(dev_id, []).append(sample)
         cutoff = ts - int(HISTORY_DAYS * 86400)
         if samples and samples[0][0] < cutoff:
-            samples = [s for s in samples if s[0] >= cutoff]
-        hist["samples"] = samples
-        save_history(dev_id, hist)
+            drop = 0
+            while drop < len(samples) and samples[drop][0] < cutoff:
+                drop += 1
+            del samples[:drop]
+        line_len = len(json.dumps(sample, separators=(",", ":"))) + 1
+        _HIST_BYTES[dev_id] = _HIST_BYTES.get(dev_id, 0) + line_len
+        now = time.time()
+        last = _HIST_LAST_FLUSH.get(dev_id, 0.0)
+        if (now - last >= FLUSH_INTERVAL) or (_HIST_BYTES.get(dev_id, 0) >= FLUSH_BYTES):
+            _flush_locked(dev_id)
 
 
 def history_payload(dev_id, hours):
@@ -269,9 +422,7 @@ def history_payload(dev_id, hours):
         hours = 24.0
     hours = max(1.0, min(24.0 * HISTORY_DAYS, hours))
     start = now - int(hours * 3600)
-    with HISTORY_LOCK:
-        hist = load_history(dev_id)
-        raw = list(hist.get("samples") or [])
+    raw = get_history(dev_id)
     offset, reset_at = get_offset_info(dev_id)
     filtered = [s for s in raw if isinstance(s, list) and len(s) >= 6 and s[0] >= start]
 
@@ -382,6 +533,23 @@ def recorder_loop():
         time.sleep(wait)
 
 
+def flusher_loop():
+    last_clean = 0.0
+    while True:
+        time.sleep(30)
+        now = time.time()
+        try:
+            with HISTORY_LOCK:
+                for dev_id in list(_HIST_BUF.keys()):
+                    if _HIST_BUF.get(dev_id) and now - _HIST_LAST_FLUSH.get(dev_id, 0.0) >= FLUSH_INTERVAL:
+                        _flush_locked(dev_id)
+                if now - last_clean >= 600:
+                    last_clean = now
+                    _cleanup_old_files_locked()
+        except Exception:
+            pass
+
+
 def normalize_device(raw):
     if not isinstance(raw, dict):
         raise ValueError("urzedzenie musi byc obiektem JSON")
@@ -454,8 +622,7 @@ def query_device(dev):
         base["dps"] = dps
         en = energy_from_dps(dps)
         offset = get_offset(dev["id"])
-        with HISTORY_LOCK:
-            hist_raw = list(load_history(dev["id"]).get("samples") or [])
+        hist_raw = get_history(dev["id"])
         total_wh = total_energy_wh(hist_raw, time.time())
         en["energy_kwh"] = round(max(0.0, (total_wh - offset) / 1000.0), 4)
         base["energy"] = en
@@ -746,9 +913,7 @@ class Handler(BaseHTTPRequestHandler):
                             record_sample(dev_id, st)
                     except Exception:
                         pass
-                    with HISTORY_LOCK:
-                        hist = load_history(dev_id)
-                        hist_raw = list(hist.get("samples") or [])
+                    hist_raw = get_history(dev_id)
                     raw_wh = round(total_energy_wh(hist_raw, time.time()), 3)
                     with HISTORY_LOCK:
                         offsets = load_offsets()
@@ -782,10 +947,28 @@ class ThreadedHTTPServer(socketserver.ThreadingMixIn, HTTPServer):
 def main():
     host = os.environ.get("TUYA_PANEL_HOST", "0.0.0.0")
     port = int(os.environ.get("TUYA_PANEL_PORT", "8090"))
+    try:
+        migrate_legacy_history(load_devices())
+    except Exception:
+        pass
     print("TUYA-RPI na http://%s:%d (dane: %s)" % (host, port, DEVICES_FILE))
-    t = threading.Thread(target=recorder_loop)
-    t.daemon = True
-    t.start()
+    def _stop(signum, frame):
+        try:
+            flush_all()
+        except Exception:
+            pass
+        os._exit(0)
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        try:
+            signal.signal(sig, _stop)
+        except Exception:
+            pass
+    tr = threading.Thread(target=recorder_loop)
+    tr.daemon = True
+    tr.start()
+    tf = threading.Thread(target=flusher_loop)
+    tf.daemon = True
+    tf.start()
     ThreadedHTTPServer((host, port), Handler).serve_forever()
 
 

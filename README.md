@@ -36,7 +36,7 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now tuya-panel
 ```
 
-Panel: `http://<IP-RPi>:8090/`. Dane urządzeń: `/opt/TUYA-RPI/data/devices.json`.
+Panel: `http://<IP-RPi>:8090/`. Dane urządzeń: `/opt/TUYA-RPI/data/devices.json`. Historia jest zapisywana append-only do dziennych plików `data/history/<id>-RRRRMMDD.jsonl` (bufor w RAM zrzucany co 15 min lub 8 KB, rotacja dzienna, retencja 7 dni) — minimalizuje zużycie karty SD. Starszy plik `history/<id>.json` jest migrowany automatycznie przy starcie.
 
 ### Zmienne środowiskowe
 
@@ -46,6 +46,8 @@ Panel: `http://<IP-RPi>:8090/`. Dane urządzeń: `/opt/TUYA-RPI/data/devices.jso
 | `TUYA_PANEL_PORT` | `8090` | port HTTP |
 | `TUYA_DATA_DIR` | `<katalog app>/data` | katalog danych (`devices.json`, `history/`, `energy_offsets.json`) |
 | `TUYA_SAMPLE_SECONDS` | `60` | domyślny interwał próbkowania historii (min. 5 s); można zmienić w panelu Administracja (`data/settings.json`) |
+| `TUYA_FLUSH_SECONDS` | `900` | co ile sekund zrzucać bufor próbek na kartę SD (min. 10 s) |
+| `TUYA_FLUSH_BYTES` | `8192` | zrzut bufora po przekroczeniu tylu bajtów |
 | `TUYA_HISTORY_DAYS` | `7` | retencja historii w dniach |
 
 ### Format `devices.json`
