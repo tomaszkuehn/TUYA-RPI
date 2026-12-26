@@ -374,7 +374,7 @@ td .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; word
           '<div class="chartwrap"><div class="chartlbl">Moc (W)</div><canvas class="chart" data-metric="power"></canvas></div>' +
           '<div class="chartwrap"><div class="chartlbl">Napięcie (V)</div><canvas class="chart" data-metric="voltage"></canvas></div>' +
           '<div class="chartwrap"><div class="chartlbl">Prąd (A)</div><canvas class="chart" data-metric="current"></canvas></div>' +
-          '<div class="chartwrap"><div class="chartlbl">Energia (kWh)</div><canvas class="chart" data-metric="energy"></canvas></div>' +
+          '<div class="chartwrap"><div class="chartlbl">Energia — zużycie godzinowe (kWh), ostatnie 24 h <span class="energyinfo muted"></span></div><canvas class="chart" data-metric="energy"></canvas></div>' +
           '<div class="chartwrap"><div class="chartlbl">Włączony / wyłączony — ostatnie 24 h ' +
             '<span class="legend-on">■ włączony</span> <span class="legend-off">■ wyłączony</span></div>' +
             '<canvas class="hourly"></canvas></div>' +
@@ -658,6 +658,92 @@ td .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; word
     canvas.onmouseleave = function () { if (infoEl) infoEl.textContent = summary; };
   }
 
+  function drawEnergyBars(canvas, data, hstart, infoEl) {
+    if (!canvas) return;
+    var d = prepCanvas(canvas, 110);
+    if (!d) return;
+    var ctx = d.ctx, w = d.w, h = d.h;
+    var padL = 62, padR = 8, padT = 8, padB = 18;
+    var n = data.length || 24;
+    var innerW = w - padL - padR, innerH = h - padT - padB;
+    var bw = innerW / n;
+    var maxV = 0, total = 0;
+    for (var i = 0; i < data.length; i++) {
+      var v = data[i][1] || 0;
+      total += v;
+      if (v > maxV) maxV = v;
+    }
+    ctx.strokeStyle = C_GRID;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(padL, padT, innerW, innerH);
+    ctx.font = '10px sans-serif';
+    function kfmt(x) {
+      if (x >= 100) return x.toFixed(0);
+      if (x >= 10) return x.toFixed(1);
+      if (x >= 1) return x.toFixed(2);
+      return x.toFixed(3);
+    }
+    if (maxV <= 0) {
+      ctx.fillStyle = C_AXIS;
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('0', padL - 4, padT + innerH);
+      ctx.fillText('kWh', padL - 4, padT + 6);
+      ctx.textAlign = 'center';
+      ctx.fillText('brak zużycia w ostatnich 24 h', padL + innerW / 2, padT + innerH / 2);
+      if (infoEl) infoEl.textContent = 'łącznie: ' + total.toFixed(4) + ' kWh';
+      canvas.onmousemove = null;
+      canvas.onmouseleave = null;
+      return;
+    }
+    ctx.fillStyle = C_AXIS;
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(kfmt(maxV) + ' kWh', padL - 4, padT);
+    ctx.fillText(kfmt(maxV / 2) + ' kWh', padL - 4, padT + innerH / 2);
+    ctx.fillStyle = C_AXIS;
+    ctx.fillText('0 kWh', padL - 4, padT + innerH);
+    ctx.strokeStyle = C_GRID;
+    ctx.beginPath();
+    ctx.moveTo(padL, padT + innerH / 2);
+    ctx.lineTo(padL + innerW, padT + innerH / 2);
+    ctx.stroke();
+    for (var j = 0; j < data.length; j++) {
+      var val = data[j][1] || 0;
+      if (val > 0) {
+        var bh = Math.max(1.5, innerH * (val / maxV));
+        var x = padL + j * bw;
+        ctx.fillStyle = '#f472b6';
+        ctx.fillRect(x + 0.5, padT + innerH - bh, Math.max(1, bw - 1), bh);
+      }
+    }
+    ctx.fillStyle = C_AXIS;
+    ctx.font = '10px sans-serif';
+    ctx.textBaseline = 'top';
+    for (var k = 0; k < n; k += 3) {
+      var ts = data[k] ? data[k][0] : (hstart + k * 3600);
+      var dt = new Date(ts * 1000);
+      var label = pad2(dt.getHours()) + ':00';
+      var xx = padL + k * bw + bw / 2;
+      if (k === 0) { ctx.textAlign = 'left'; xx = padL; } else ctx.textAlign = 'center';
+      ctx.fillText(label, xx, h - padB + 4);
+    }
+    var summary = 'łącznie: ' + total.toFixed(4) + ' kWh';
+    if (infoEl) infoEl.textContent = summary;
+    canvas.onmousemove = function (e) {
+      if (!infoEl) return;
+      var rect = canvas.getBoundingClientRect();
+      var mx = e.clientX - rect.left;
+      var idx = Math.floor((mx - padL) / bw);
+      if (idx < 0 || idx >= data.length) return;
+      var item = data[idx];
+      var a = new Date(item[0] * 1000);
+      var b = new Date((item[0] + 3600) * 1000);
+      infoEl.textContent = pad2(a.getHours()) + ':00–' + pad2(b.getHours()) + ':00 · ' + (item[1] || 0).toFixed(4) + ' kWh';
+    };
+    canvas.onmouseleave = function () { if (infoEl) infoEl.textContent = summary; };
+  }
+
   function drawCharts(id) {
     var card = findCard(id);
     if (!card) return;
@@ -673,8 +759,8 @@ td .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; word
     drawLine(card.querySelector('canvas[data-metric="power"]'), series, 2, '#2dd4bf', 'W', 1, tStart, tEnd);
     drawLine(card.querySelector('canvas[data-metric="voltage"]'), series, 3, '#fbbf24', 'V', 1, tStart, tEnd);
     drawLine(card.querySelector('canvas[data-metric="current"]'), series, 4, '#a78bfa', 'A', 3, tStart, tEnd);
-    drawLine(card.querySelector('canvas[data-metric="energy"]'), series, 5, '#f472b6', 'kWh', 3, tStart, tEnd);
     drawHourly(card.querySelector('canvas.hourly'), hist.hourly || [], hist.hourly_start, card.querySelector('.chartinfo'));
+    drawEnergyBars(card.querySelector('canvas[data-metric="energy"]'), hist.energy_hourly || [], hist.hourly_start, card.querySelector('.energyinfo'));
     if (ui.error) {
       var info = card.querySelector('.chartinfo');
       if (info) info.textContent = 'Błąd: ' + ui.error;

@@ -86,14 +86,83 @@ def save_offsets(data):
     os.replace(tmp, OFFSETS_FILE)
 
 
-def get_offset(dev_id):
+def get_offset_info(dev_id):
     rec = load_offsets().get(dev_id)
+    offset = 0.0
+    reset_at = 0
     if isinstance(rec, dict):
         try:
-            return float(rec.get("offset_wh") or 0)
+            offset = float(rec.get("offset_wh") or 0)
         except Exception:
-            return 0.0
-    return 0.0
+            offset = 0.0
+        try:
+            reset_at = int(rec.get("reset_at") or 0)
+        except Exception:
+            reset_at = 0
+    return offset, reset_at
+
+
+def get_offset(dev_id):
+    return get_offset_info(dev_id)[0]
+
+
+def _num(v):
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return None
+    return float(v)
+
+
+def _sample_power(s):
+    if isinstance(s, list) and len(s) >= 6:
+        return _num(s[2])
+    return None
+
+
+def integrate_power_wh(raw, bucket_start, end_ts, clip_start=None):
+    if clip_start is None:
+        clip_start = bucket_start
+    lo = max(bucket_start, clip_start)
+    max_gap = max(120.0, SAMPLE_SECONDS * 3.0)
+    segs = []
+    for i in range(len(raw) - 1):
+        s0 = raw[i]
+        s1 = raw[i + 1]
+        if not (isinstance(s0, list) and isinstance(s1, list) and len(s0) >= 6 and len(s1) >= 6):
+            continue
+        p0 = _num(s0[2])
+        p1 = _num(s1[2])
+        if p0 is None or p1 is None:
+            continue
+        t0 = s0[0]
+        t1 = min(s1[0], t0 + max_gap)
+        if t1 > t0:
+            segs.append((t0, t1, (p0 + p1) / 2.0))
+    if raw:
+        last = raw[-1]
+        if isinstance(last, list) and len(last) >= 6:
+            p = _num(last[2])
+            if p is not None:
+                t0 = last[0]
+                t1 = min(end_ts, t0 + max_gap)
+                if t1 > t0:
+                    segs.append((t0, t1, p))
+    out = {}
+    for t0, t1, pavg in segs:
+        a = max(t0, lo)
+        b = min(t1, end_ts)
+        if b <= a:
+            continue
+        cur = a
+        while cur < b:
+            hb = int((cur - bucket_start) // 3600)
+            seg_end = min(b, bucket_start + (hb + 1) * 3600)
+            out[hb] = out.get(hb, 0.0) + pavg * (seg_end - cur) / 3600.0
+            cur = seg_end
+    return out
+
+
+def total_energy_wh(raw, end_ts):
+    return sum(integrate_power_wh(raw, 0, end_ts).values())
 
 
 def history_path(dev_id):
@@ -167,7 +236,7 @@ def history_payload(dev_id, hours):
     with HISTORY_LOCK:
         hist = load_history(dev_id)
         raw = list(hist.get("samples") or [])
-    offset = get_offset(dev_id)
+    offset, reset_at = get_offset_info(dev_id)
     filtered = [s for s in raw if isinstance(s, list) and len(s) >= 6 and s[0] >= start]
 
     def kwh_of(s):
@@ -177,6 +246,14 @@ def history_payload(dev_id, hours):
         return round(max(0.0, (wh - offset) / 1000.0), 3)
 
     hstart = (now // 3600 - 23) * 3600
+    e_clip = max(hstart, reset_at) if reset_at else hstart
+    e_buckets = integrate_power_wh(raw, hstart, now, clip_start=e_clip) if e_clip < now else {}
+    energy_hourly = []
+    for i in range(24):
+        hs = hstart + i * 3600
+        kwh = round(e_buckets.get(i, 0.0) / 1000.0, 4)
+        energy_hourly.append([hs, kwh])
+
     buckets = [[hstart + i * 3600, 0.0] for i in range(24)]
     for i in range(len(raw) - 1):
         s0 = raw[i]
@@ -221,14 +298,14 @@ def history_payload(dev_id, hours):
     max_points = 600
     if len(filtered) <= max_points:
         for s in filtered:
-            points.append([s[0], s[1], s[2], s[3], s[4], kwh_of(s)])
+            points.append([s[0], s[1], s[2], s[3], s[4], None])
     else:
         step = int(math.ceil(len(filtered) / float(max_points)))
         for i in range(0, len(filtered), step):
             chunk = filtered[i:i + step]
             a_on = avg(chunk, 1)
             points.append([chunk[len(chunk) // 2][0], 1 if (a_on is not None and a_on >= 0.5) else 0,
-                           avg(chunk, 2), avg(chunk, 3), avg(chunk, 4), kwh_of(chunk[-1])])
+                           avg(chunk, 2), avg(chunk, 3), avg(chunk, 4), None])
     last_raw = None
     for s in reversed(raw):
         if isinstance(s, list) and len(s) >= 6 and isinstance(s[5], (int, float)) and not isinstance(s[5], bool):
@@ -236,8 +313,9 @@ def history_payload(dev_id, hours):
             break
     return {
         "ok": True, "id": dev_id, "now": now, "start": start, "hours": hours,
-        "samples": points, "hourly": hourly, "hourly_start": hstart,
-        "energy": {"offset_wh": offset, "raw_wh": last_raw},
+        "samples": points, "hourly": hourly, "energy_hourly": energy_hourly,
+        "hourly_start": hstart,
+        "energy": {"offset_wh": offset, "raw_wh": last_raw, "reset_at": reset_at},
         "sample_seconds": SAMPLE_SECONDS,
     }
 
@@ -334,9 +412,10 @@ def query_device(dev):
         base["dps"] = dps
         en = energy_from_dps(dps)
         offset = get_offset(dev["id"])
-        raw_wh = raw_energy_wh(dps)
-        if offset > 0:
-            en["energy_kwh"] = round(max(0.0, (raw_wh - offset) / 1000.0), 3) if raw_wh is not None else None
+        with HISTORY_LOCK:
+            hist_raw = list(load_history(dev["id"]).get("samples") or [])
+        total_wh = total_energy_wh(hist_raw, time.time())
+        en["energy_kwh"] = round(max(0.0, (total_wh - offset) / 1000.0), 4)
         base["energy"] = en
     except Exception as e:
         base["error"] = str(e)
@@ -604,19 +683,13 @@ class Handler(BaseHTTPRequestHandler):
                     try:
                         st = query_device(dev)
                         if st.get("online"):
-                            raw_wh = raw_energy_wh(st.get("dps"))
                             record_sample(dev_id, st)
                     except Exception:
                         pass
-                    if raw_wh is None:
-                        with HISTORY_LOCK:
-                            hist = load_history(dev_id)
-                        for s in reversed(hist.get("samples") or []):
-                            if isinstance(s, list) and len(s) >= 6 and isinstance(s[5], (int, float)) and not isinstance(s[5], bool):
-                                raw_wh = s[5]
-                                break
-                    if raw_wh is None:
-                        raw_wh = 0
+                    with HISTORY_LOCK:
+                        hist = load_history(dev_id)
+                        hist_raw = list(hist.get("samples") or [])
+                    raw_wh = round(total_energy_wh(hist_raw, time.time()), 3)
                     with HISTORY_LOCK:
                         offsets = load_offsets()
                         offsets[dev_id] = {"offset_wh": raw_wh, "reset_at": int(time.time())}
