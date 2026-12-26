@@ -20,6 +20,7 @@
   --warn: #fbbf24;
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 body {
   margin: 0;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -71,6 +72,8 @@ button.act:disabled { opacity: 0.5; cursor: wait; }
   border-radius: 12px;
   padding: 16px;
   margin-bottom: 14px;
+  min-width: 0;
+  max-width: 100%;
 }
 .card h2 { margin: 0 0 12px; font-size: 16px; color: var(--accent); }
 .device .row { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
@@ -203,6 +206,8 @@ input, select, textarea {
 input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); }
 textarea { width: 100%; resize: vertical; }
 table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.tablewrap { width: 100%; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.tablewrap table { min-width: 640px; }
 th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: middle; }
 th { color: var(--muted); font-weight: 600; }
 td .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; word-break: break-all; }
@@ -210,11 +215,42 @@ td .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; word
 .msg.ok { color: var(--on); }
 .msg.bad { color: var(--err); }
 .info { color: var(--warn); margin: 10px 0; font-size: 14px; }
+.lockrow { display: flex; align-items: flex-start; gap: 8px; margin-top: 12px; font-size: 13px; color: var(--warn); cursor: pointer; line-height: 1.35; }
+.lockrow input { margin-top: 2px; }
+details.fold > summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-size: 16px;
+  font-weight: 600;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  user-select: none;
+}
+details.fold > summary::-webkit-details-marker { display: none; }
+details.fold > summary::before { content: '▸'; color: var(--accent); }
+details.fold[open] > summary::before { content: '▾'; }
+.foldbody { margin-top: 12px; }
+input.locked, select.locked { opacity: .6; background: #101a30; border-style: dashed; cursor: not-allowed; }
+button.act.cancel { border-color: var(--warn); color: var(--warn); }
 .empty { color: var(--muted); padding: 30px 10px; text-align: center; }
 @media (max-width: 600px) {
-  main { padding: 12px; }
+  main { padding: 10px; }
+  header { padding: 10px 12px; gap: 10px; }
+  header h1 { font-size: 17px; }
+  nav button { padding: 7px 12px; font-size: 13px; }
+  .card { padding: 12px; }
   .grid { grid-template-columns: 1fr; }
   .tiles { grid-template-columns: 1fr 1fr; }
+  .chartctl { gap: 4px; }
+  .chartctl .chartinfo { margin-left: 0; width: 100%; }
+  .chartlbl { line-height: 1.6; }
+  table { font-size: 12px; }
+  th, td { padding: 6px 8px; }
+  .tablewrap table { min-width: 560px; }
+  .toolbar { gap: 8px; }
+  button.power { min-width: 140px; }
 }
 </style>
 </head>
@@ -230,63 +266,83 @@ td .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; word
   <section id="viewDevices">
     <div class="toolbar">
       <button id="btnRefresh" class="act primary" type="button">Odśwież stan</button>
-      <button id="btnDiscover" class="act" type="button">Wyszukaj w sieci</button>
-      <span id="scanInfo" class="muted"></span>
       <span id="autoInfo" class="muted"></span>
     </div>
-    <div id="scanResults"></div>
     <div id="devices" class="grid"></div>
   </section>
 
   <section id="viewAdmin" hidden>
     <div class="card">
-      <h2>Dodaj / edytuj urządzenie</h2>
-      <div class="formgrid">
-        <label class="field">Device ID
-          <input id="fId" type="text" placeholder="np. eb1234567890abcdef" autocomplete="off">
-        </label>
-        <label class="field">Nazwa (opcjonalnie)
-          <input id="fName" type="text" placeholder="np. Gniazdko salon" autocomplete="off">
-        </label>
-        <label class="field">Adres IP
-          <input id="fIp" type="text" placeholder="192.168.1.50" autocomplete="off">
-        </label>
-        <label class="field">Local key
-          <input id="fKey" type="text" placeholder="16 znaków z tinytuya wizard" autocomplete="off">
-        </label>
-        <label class="field">Wersja protokołu
-          <select id="fVersion">
-            <option value="3.3">3.3</option>
-            <option value="3.4">3.4</option>
-            <option value="3.5">3.5</option>
-          </select>
-        </label>
-        <label class="field">DP przekaźnika
-          <input id="fDp" type="text" value="1" autocomplete="off">
-        </label>
+      <h2>Wyszukiwanie w sieci</h2>
+      <p class="muted">Skan LAN: nasłuch UDP 6666/6667/7000 (w tym broadcast 3.5) + TCP 6668 + ARP. Wyniki można dodać / edytować w formularzu poniżej.</p>
+      <div class="toolbar" style="margin-bottom:10px">
+        <button id="btnDiscover" class="act primary" type="button">Wyszukaj w sieci</button>
+        <span id="scanInfo" class="muted"></span>
       </div>
-      <div class="toolbar" style="margin-top:14px; margin-bottom:0">
-        <button id="btnSave" class="act primary" type="button">Zapisz</button>
-        <button id="btnClear" class="act" type="button">Wyczyść formularz</button>
-        <span id="saveInfo" class="msg"></span>
-      </div>
+      <div id="scanResults"></div>
     </div>
 
-    <div class="card">
-      <h2>Wklej dane urządzeń (np. devices.json z tinytuya wizard)</h2>
-      <p class="muted">Wybierz plik JSON (np. devices.json z tinytuya wizard) albo wklej tablicę JSON / obiekt urządzenia / cały plik. Pola: id / gwId, key / local_key, ip, version (3.3 / 3.4 / 3.5), opcjonalnie name, dp.</p>
-      <div class="toolbar" style="margin-bottom:10px">
-        <label class="act" style="display:inline-flex;align-items:center;gap:8px;cursor:pointer">
-          Wybierz plik JSON…
-          <input id="fFile" type="file" accept=".json,application/json,text/plain" style="display:none">
-        </label>
-        <span id="fileName" class="muted"></span>
-      </div>
-      <textarea id="fImport" rows="7" placeholder='[{"name":"LEDLUX","id":"...","key":"...","ip":"192.168.1.50","version":"3.5"}]'></textarea>
-      <div class="toolbar" style="margin-top:12px; margin-bottom:0">
-        <button id="btnImport" class="act primary" type="button">Importuj z pola</button>
-        <span id="importInfo" class="msg"></span>
-      </div>
+    <div class="card" id="editCard">
+      <details class="fold" id="editFold">
+        <summary><span id="editTitle">Dodaj / edytuj urządzenie</span></summary>
+        <div class="foldbody">
+          <div class="formgrid">
+            <label class="field">Device ID
+              <input id="fId" type="text" placeholder="np. eb1234567890abcdef" autocomplete="off">
+            </label>
+            <label class="field">Nazwa (opcjonalnie)
+              <input id="fName" type="text" placeholder="np. Gniazdko salon" autocomplete="off">
+            </label>
+            <label class="field">Adres IP
+              <input id="fIp" type="text" placeholder="192.168.1.50" autocomplete="off">
+            </label>
+            <label class="field">Local key
+              <input id="fKey" type="text" placeholder="16 znaków z tinytuya wizard" autocomplete="off">
+            </label>
+            <label class="field">Wersja protokołu
+              <select id="fVersion">
+                <option value="3.3">3.3</option>
+                <option value="3.4">3.4</option>
+                <option value="3.5">3.5</option>
+              </select>
+            </label>
+            <label class="field">DP przekaźnika
+              <input id="fDp" type="text" value="1" autocomplete="off">
+            </label>
+          </div>
+          <div class="toolbar" style="margin-top:14px; margin-bottom:0">
+            <button id="btnSave" class="act primary" type="button">Zapisz</button>
+            <button id="btnCancel" class="act cancel" type="button" hidden>Anuluj</button>
+            <button id="btnClear" class="act" type="button">Wyczyść formularz</button>
+            <span id="saveInfo" class="msg"></span>
+          </div>
+          <label class="lockrow" id="unlockRow" hidden>
+            <input id="fUnlock" type="checkbox">
+            <span>Odblokuj zmianę pól połączenia (Device ID, local key, IP, protokół, DP) — grozi utratą połączenia z urządzeniem</span>
+          </label>
+        </div>
+      </details>
+    </div>
+
+    <div class="card" id="importCard">
+      <details class="fold" id="importFold">
+        <summary>Wklej dane urządzeń (np. devices.json z tinytuya wizard)</summary>
+        <div class="foldbody">
+          <p class="muted">Wybierz plik JSON (np. devices.json z tinytuya wizard) albo wklej tablicę JSON / obiekt urządzenia / cały plik. Pola: id / gwId, key / local_key, ip, version (3.3 / 3.4 / 3.5), opcjonalnie name, dp.</p>
+          <div class="toolbar" style="margin-bottom:10px">
+            <label class="act" style="display:inline-flex;align-items:center;gap:8px;cursor:pointer">
+              Wybierz plik JSON…
+              <input id="fFile" type="file" accept=".json,application/json,text/plain" style="display:none">
+            </label>
+            <span id="fileName" class="muted"></span>
+          </div>
+          <textarea id="fImport" rows="7" placeholder='[{"name":"LEDLUX","id":"...","key":"...","ip":"192.168.1.50","version":"3.5"}]'></textarea>
+          <div class="toolbar" style="margin-top:12px; margin-bottom:0">
+            <button id="btnImport" class="act primary" type="button">Importuj z pola</button>
+            <span id="importInfo" class="msg"></span>
+          </div>
+        </div>
+      </details>
     </div>
 
     <div class="card">
@@ -303,12 +359,14 @@ td .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; word
 
     <div class="card">
       <h2>Zapisane urządzenia</h2>
-      <table>
-        <thead>
-          <tr><th>Nazwa</th><th>Device ID</th><th>IP</th><th>Wersja</th><th>DP</th><th></th></tr>
-        </thead>
-        <tbody id="tblBody"></tbody>
-      </table>
+      <div class="tablewrap">
+        <table>
+          <thead>
+            <tr><th>Nazwa</th><th>Device ID</th><th>IP</th><th>Wersja</th><th>DP</th><th></th></tr>
+          </thead>
+          <tbody id="tblBody"></tbody>
+        </table>
+      </div>
     </div>
   </section>
 </main>
@@ -321,6 +379,7 @@ td .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; word
   var busyStatus = false;
   var toggling = {};
   var uiState = {};
+  var editingId = null;
   var DOUBLE_CLICK_MS = 1000;
 
   function $(id) { return document.getElementById(id); }
@@ -912,7 +971,7 @@ td .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; word
         '<td>' + esc(dev.version) + '</td>' +
         '<td>' + esc(dev.dp) + '</td>' +
         '<td style="white-space:nowrap">' +
-          '<button class="act" data-edit="' + esc(dev.id) + '" type="button">Wczytaj</button> ' +
+          '<button class="act" data-edit="' + esc(dev.id) + '" type="button">Edytuj</button> ' +
           '<button class="act danger" data-del="' + esc(dev.id) + '" type="button">Usuń</button>' +
         '</td></tr>';
     });
@@ -921,13 +980,17 @@ td .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; word
     for (var i = 0; i < edits.length; i++) {
       edits[i].addEventListener('click', function () {
         var id = this.getAttribute('data-edit');
+        var dev = null;
         for (var j = 0; j < config.length; j++) {
-          if (config[j].id === id) {
-            fillForm(config[j]);
-            break;
-          }
+          if (config[j].id === id) { dev = config[j]; break; }
         }
-        $('fKey').focus();
+        if (!dev) return;
+        enterEditMode(dev);
+        setTab('admin');
+        showMsg($('saveInfo'), 'Edytujesz urządzenie ' + id + ' — zmień nazwę lub odblokuj pola połączenia.', true);
+        var card = $('editCard');
+        if (card && card.scrollIntoView) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        try { $('fName').focus(); } catch (e) {}
       });
     }
     var dels = tb.querySelectorAll('button[data-del]');
@@ -952,8 +1015,42 @@ td .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; word
     $('fDp').value = dev.dp || '1';
   }
 
+  function applyFieldLock(locked) {
+    var ids = ['fId', 'fIp', 'fKey', 'fDp'];
+    for (var i = 0; i < ids.length; i++) {
+      var el = $(ids[i]);
+      el.readOnly = locked;
+      el.className = locked ? 'locked' : '';
+    }
+    var sel = $('fVersion');
+    sel.disabled = locked;
+    sel.className = locked ? 'locked' : '';
+  }
+
+  function enterAddMode(dev) {
+    editingId = null;
+    $('fUnlock').checked = false;
+    applyFieldLock(false);
+    $('unlockRow').hidden = true;
+    $('btnCancel').hidden = true;
+    $('editTitle').textContent = 'Dodaj / edytuj urządzenie';
+    fillForm(dev || { id: '', name: '', ip: '', key: '', version: '3.3', dp: '1' });
+  }
+
+  function enterEditMode(dev) {
+    editingId = dev.id;
+    fillForm(dev);
+    $('fUnlock').checked = false;
+    applyFieldLock(true);
+    $('unlockRow').hidden = false;
+    $('btnCancel').hidden = false;
+    $('editTitle').textContent = 'Edytuj urządzenie: ' + (dev.name || dev.id);
+    var fold = $('editFold');
+    if (fold) fold.open = true;
+  }
+
   function clearForm() {
-    fillForm({ id: '', name: '', ip: '', key: '', version: '3.3', dp: '1' });
+    enterAddMode();
     showMsg($('saveInfo'), '', true);
   }
 
@@ -987,9 +1084,39 @@ td .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; word
       version: $('fVersion').value,
       dp: $('fDp').value.trim() || '1'
     };
+    var oldId = editingId;
+    if (oldId) {
+      var orig = null;
+      for (var i = 0; i < config.length; i++) {
+        if (config[i].id === oldId) { orig = config[i]; break; }
+      }
+      if (orig) {
+        var changed = [];
+        if (body.id !== orig.id) changed.push('Device ID');
+        if (body.ip !== orig.ip) changed.push('IP');
+        if (body.key !== orig.key) changed.push('local key');
+        if (body.version !== orig.version) changed.push('wersja protokołu');
+        if (body.dp !== orig.dp) changed.push('DP');
+        if (changed.length) {
+          if (!confirm('Uwaga: zmieniasz pola połączenia (' + changed.join(', ') + ').\nMoże to spowodować odłączenie urządzenia od panelu. Kontynuować?')) return;
+        }
+        if (body.id !== orig.id) {
+          if (!confirm('Zmiana Device ID: stary wpis ' + orig.id + ' zostanie usunięty, a nowy dodany. Kontynuować?')) return;
+        }
+      }
+    }
     api('/api/devices', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       .then(function (j) {
-        showMsg($('saveInfo'), j.updated ? 'Zaktualizowano urządzenie.' : 'Dodano urządzenie.', true);
+        if (oldId && body.id !== oldId) {
+          return api('/api/devices/' + encodeURIComponent(oldId), { method: 'DELETE' }).catch(function () {}).then(function () {
+            return { updated: false, msg: 'Zaktualizowano urządzenie (zmieniono Device ID).' };
+          });
+        }
+        return { updated: j.updated, msg: j.updated ? 'Zaktualizowano urządzenie.' : 'Dodano urządzenie.' };
+      })
+      .then(function (res) {
+        enterAddMode();
+        showMsg($('saveInfo'), res.msg, true);
         return loadConfig();
       })
       .then(function () { return loadStatus(); })
@@ -1035,7 +1162,7 @@ td .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; word
         var list = j.devices || [];
         $('scanInfo').textContent = list.length ? ('Znaleziono: ' + list.length) : 'Nie znaleziono urządzeń w sieci.';
         if (!list.length) return;
-        var html = '<div class="card"><h2>Wyniki wyszukiwania</h2><table><thead><tr><th>IP</th><th>Device ID</th><th>Wersja</th><th>Produkt</th><th>MAC</th><th>Stan</th><th></th></tr></thead><tbody>';
+        var html = '<div class="card"><h2>Wyniki wyszukiwania</h2><div class="tablewrap"><table><thead><tr><th>IP</th><th>Device ID</th><th>Wersja</th><th>Produkt</th><th>MAC</th><th>Stan</th><th></th></tr></thead><tbody>';
         list.forEach(function (r, idx) {
           var hasGw = !!r.gw_id;
           html += '<tr>' +
@@ -1048,7 +1175,7 @@ td .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; word
             '<td><button class="act" type="button" data-add="' + idx + '">Dodaj / edytuj</button></td>' +
             '</tr>';
         });
-        html += '</tbody></table></div>';
+        html += '</tbody></table></div></div>';
         $('scanResults').innerHTML = html;
         var btns = $('scanResults').querySelectorAll('button[data-add]');
         for (var i = 0; i < btns.length; i++) {
@@ -1058,17 +1185,23 @@ td .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; word
             for (var k = 0; k < config.length; k++) {
               if (r.gw_id && config[k].id === r.gw_id) { existing = config[k]; break; }
             }
-            fillForm(existing || {
-              id: r.gw_id || '',
-              name: r.name || '',
-              ip: r.ip || '',
-              key: '',
-              version: (r.version === '3.4' || r.version === '3.5') ? r.version : '3.3',
-              dp: '1'
-            });
+            if (existing) {
+              enterEditMode(existing);
+            } else {
+              enterAddMode({
+                id: r.gw_id || '',
+                name: r.name || '',
+                ip: r.ip || '',
+                key: '',
+                version: (r.version === '3.4' || r.version === '3.5') ? r.version : '3.3',
+                dp: '1'
+              });
+            }
             setTab('admin');
-            showMsg($('saveInfo'), 'Uzupełnij local key i kliknij Zapisz.', true);
-            ($('fKey').value ? $('fName') : $('fKey')).focus();
+            var fold = $('editFold');
+            if (fold) fold.open = true;
+            showMsg($('saveInfo'), existing ? 'Edytujesz istniejące urządzenie.' : 'Uzupełnij local key i kliknij Zapisz.', true);
+            ($('fKey').value && !existing ? $('fName') : $('fKey')).focus();
           });
         }
       })
@@ -1084,6 +1217,21 @@ td .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; word
   $('btnDiscover').addEventListener('click', discover);
   $('btnSave').addEventListener('click', saveDevice);
   $('btnClear').addEventListener('click', clearForm);
+  $('btnCancel').addEventListener('click', function () {
+    enterAddMode();
+    showMsg($('saveInfo'), 'Anulowano edycję.', true);
+  });
+  $('fUnlock').addEventListener('change', function () {
+    if (this.checked) {
+      if (!confirm('Uwaga: zmiana Device ID, local key, IP, wersji protokołu lub DP może spowodować utratę połączenia z urządzeniem.\nOdblokować te pola?')) {
+        this.checked = false;
+        return;
+      }
+      applyFieldLock(false);
+    } else {
+      applyFieldLock(true);
+    }
+  });
   function loadSettings() {
     return api('/api/settings').then(function (j) {
       var s = j.settings || {};
