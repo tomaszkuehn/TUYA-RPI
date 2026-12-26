@@ -62,19 +62,67 @@ header {
   border-bottom: 1px solid var(--border);
   flex-wrap: wrap;
 }
-header h1 { margin: 0; font-size: 20px; letter-spacing: 1px; color: var(--accent); }
-header .version { color: var(--muted); font-size: 12px; margin-left: -12px; }
-nav { display: flex; gap: 8px; }
-nav button {
+header .brand { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+header .title-input {
   background: transparent;
-  color: var(--muted);
+  border: 1px solid transparent;
+  color: var(--accent);
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  padding: 2px 6px 2px 0;
+  border-radius: 6px;
+  width: auto;
+  min-width: 8ch;
+  max-width: 100%;
+  font-family: inherit;
+}
+header .title-input:hover { border-color: var(--border); }
+header .title-input:focus { border-color: var(--accent); background: var(--input-bg); outline: none; }
+header .version { color: var(--muted); font-size: 12px; }
+.menu-wrap { position: relative; margin-left: auto; }
+button.gear {
+  background: transparent;
   border: 1px solid var(--border);
-  padding: 8px 16px;
+  color: var(--muted);
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+button.gear:hover, button.gear.open { border-color: var(--accent); color: var(--accent); }
+.dropdown {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 6px;
+  min-width: 200px;
+  z-index: 50;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .35);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.dropdown button {
+  text-align: left;
+  background: transparent;
+  color: var(--text);
+  border: 1px solid transparent;
+  padding: 10px 12px;
   border-radius: 8px;
   cursor: pointer;
   font-size: 14px;
 }
-nav button.active { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; }
+.dropdown button:hover { background: var(--panel2); }
+.dropdown button.active { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; }
 main { padding: 20px; max-width: 1400px; margin: 0 auto; }
 .toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
 button.act {
@@ -266,8 +314,8 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
 @media (max-width: 600px) {
   main { padding: 10px; }
   header { padding: 10px 12px; gap: 10px; }
-  header h1 { font-size: 17px; }
-  nav button { padding: 7px 12px; font-size: 13px; }
+  header .title-input { font-size: 17px; }
+  .dropdown button { padding: 9px 10px; font-size: 13px; }
   .card { padding: 12px; }
   .grid { grid-template-columns: 1fr; }
   .tiles { grid-template-columns: 1fr 1fr; }
@@ -284,12 +332,17 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
 </head>
 <body>
 <header>
-  <h1>TUYA-RPI</h1>
-  <span id="appVersion" class="version"></span>
-  <nav>
-    <button id="tabDevices" class="active" type="button">Urządzenia</button>
-    <button id="tabAdmin" type="button">Administracja</button>
-  </nav>
+  <div class="brand">
+    <input id="appTitle" class="title-input" type="text" value="TUYA-RPI" maxlength="25" autocomplete="off" title="Kliknij, aby zmienić nazwę (max 25 znaków)" spellcheck="false">
+    <span id="appVersion" class="version"></span>
+  </div>
+  <div class="menu-wrap">
+    <button id="btnMenu" class="gear" type="button" aria-label="Menu" title="Menu">⚙</button>
+    <div id="menuDrop" class="dropdown" hidden>
+      <button id="tabDevices" type="button">Urządzenia</button>
+      <button id="tabAdmin" type="button">Administracja</button>
+    </div>
+  </div>
 </header>
 <main>
   <section id="viewDevices">
@@ -488,6 +541,8 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     $('tabAdmin').className = which === 'admin' ? 'active' : '';
     $('viewDevices').hidden = which !== 'devices';
     $('viewAdmin').hidden = which !== 'admin';
+    $('menuDrop').hidden = true;
+    $('btnMenu').classList.remove('open');
   }
 
   function renderDevices() {
@@ -685,6 +740,15 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     return (0.299 * r + 0.587 * g + 0.114 * b) / 255;
   }
 
+  function fitTitleInput(el) {
+    try {
+      el.style.width = '1px';
+      var w = el.scrollWidth;
+      if (!w || w < 10) w = 120;
+      el.style.width = (w + 6) + 'px';
+    } catch (e) {}
+  }
+
   function applyAppearance(s) {
     s = s || {};
     appearance = {
@@ -705,6 +769,14 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     $('fTheme').value = appearance.theme;
     $('fAccent').value = appearance.accent;
     $('fAccentHex').value = appearance.accent;
+    var title = (s.title && String(s.title).trim()) || 'TUYA-RPI';
+    appearance.title = title;
+    var ti = $('appTitle');
+    if (ti) {
+      ti.value = title;
+      fitTitleInput(ti);
+    }
+    document.title = title;
     config.forEach(function (dev) {
       var ui = getUi(dev.id);
       if (ui.open && ui.history) drawCharts(dev.id);
@@ -1310,6 +1382,49 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
 
   $('tabDevices').addEventListener('click', function () { setTab('devices'); });
   $('tabAdmin').addEventListener('click', function () { setTab('admin'); });
+  $('btnMenu').addEventListener('click', function (e) {
+    e.stopPropagation();
+    var d = $('menuDrop');
+    d.hidden = !d.hidden;
+    this.classList.toggle('open', !d.hidden);
+  });
+  document.addEventListener('click', function (e) {
+    var d = $('menuDrop');
+    if (!d.hidden) {
+      var wrap = document.querySelector('.menu-wrap');
+      if (wrap && !wrap.contains(e.target)) {
+        d.hidden = true;
+        $('btnMenu').classList.remove('open');
+      }
+    }
+  });
+  $('appTitle').addEventListener('input', function () {
+    if (this.value.length > 25) this.value = this.value.slice(0, 25);
+    fitTitleInput(this);
+  });
+  $('appTitle').addEventListener('change', function () {
+    var v = this.value.trim();
+    if (!v) {
+      this.value = appearance.title || 'TUYA-RPI';
+      fitTitleInput(this);
+      return;
+    }
+    fitTitleInput(this);
+    api('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: v }) })
+      .then(function (j) {
+        appearance.title = j.settings.title;
+        $('appTitle').value = appearance.title;
+        fitTitleInput($('appTitle'));
+        document.title = appearance.title;
+      })
+      .catch(function () {
+        $('appTitle').value = appearance.title || 'TUYA-RPI';
+        fitTitleInput($('appTitle'));
+      });
+  });
+  $('appTitle').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') this.blur();
+  });
   $('btnRefresh').addEventListener('click', function () { loadStatus(); });
   $('btnDiscover').addEventListener('click', discover);
   $('btnSave').addEventListener('click', saveDevice);

@@ -19,7 +19,7 @@ except ImportError:
 import tuya_proto
 from tuya_proto import TuyaClient, TuyaError, energy_from_dps
 
-VERSION = "0.1.2"
+VERSION = "0.1.4"
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(BASE_DIR, "web")
 DATA_DIR = os.environ.get("TUYA_DATA_DIR", os.path.join(BASE_DIR, "data"))
@@ -110,7 +110,7 @@ def save_offsets(data):
 
 
 def load_settings():
-    default = {"sample_seconds": SAMPLE_SECONDS, "theme": "dark", "accent": "#2dd4bf", "background": ""}
+    default = {"sample_seconds": SAMPLE_SECONDS, "theme": "dark", "accent": "#2dd4bf", "background": "", "title": "TUYA-RPI"}
     try:
         with open(SETTINGS_FILE, "r", encoding="utf-8") as f:
             data = json.load(f)
@@ -137,6 +137,11 @@ def load_settings():
     bg = data.get("background")
     if isinstance(bg, str) and bg in BG_MIMES and os.path.exists(BACKGROUND_FILE):
         out["background"] = bg
+    title = data.get("title")
+    if isinstance(title, str):
+        title = title.strip()[:25].strip()
+        if title:
+            out["title"] = title
     return out
 
 
@@ -899,6 +904,12 @@ class Handler(BaseHTTPRequestHandler):
                         self._json(400, {"ok": False, "error": "accent musi byc kolorem #rrggbb"})
                         return
                     cur["accent"] = accent.lower()
+                if "title" in data:
+                    title = data.get("title")
+                    if not isinstance(title, str) or not (1 <= len(title.strip()) <= 25):
+                        self._json(400, {"ok": False, "error": "title musi miec 1..25 znakow"})
+                        return
+                    cur["title"] = title.strip()
                 save_settings(cur)
             self._json(200, {"ok": True, "settings": cur})
             return
