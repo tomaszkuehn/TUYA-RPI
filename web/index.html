@@ -151,7 +151,7 @@ button.act:disabled { opacity: 0.5; cursor: wait; }
 }
 .card h2 { margin: 0 0 12px; font-size: 16px; color: var(--accent); }
 .device .row { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
-.device .name { font-size: 17px; font-weight: 600; }
+.device .name { font-size: 17px; font-weight: 600; cursor: pointer; }
 .device .sub { font-size: 12px; color: var(--muted); word-break: break-all; }
 .badge {
   padding: 3px 10px;
@@ -162,7 +162,7 @@ button.act:disabled { opacity: 0.5; cursor: wait; }
   border: 1px solid var(--border);
   color: var(--muted);
 }
-.badge.on { background: rgba(34,197,94,.15); color: var(--on); border-color: rgba(34,197,94,.4); }
+.badge.on, .badge.online { background: rgba(34,197,94,.15); color: var(--on); border-color: rgba(34,197,94,.4); }
 .badge.off { background: rgba(100,116,139,.2); color: #cbd5e1; }
 .badge.err { background: rgba(248,113,113,.12); color: var(--err); border-color: rgba(248,113,113,.4); }
 button.power {
@@ -610,9 +610,13 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
             loadHistory(id);
           });
         }
+        card.querySelector('.name').addEventListener('click', function () {
+          collapseDetails(id);
+        });
         card.querySelector('button.power').addEventListener('click', function () {
           var btn = this;
           if (toggling[id] || btn.disabled) return;
+          collapseAllDetails(id);
           var now = Date.now();
           if (btn._lastClick && now - btn._lastClick <= DOUBLE_CLICK_MS) {
             btn._lastClick = 0;
@@ -641,7 +645,12 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
         });
         var sum = card.querySelector('.sumlink');
         function toggleMore() {
-          ui.open = !ui.open;
+          if (!ui.open) {
+            collapseAllDetails(id);
+            ui.open = true;
+          } else {
+            ui.open = false;
+          }
           card.querySelector('.morebody').hidden = !ui.open;
           sum.textContent = ui.open ? 'Szczegóły ▴' : 'Szczegóły ▾';
           if (ui.open) {
@@ -659,6 +668,24 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     config.forEach(function (dev) {
       var ui = getUi(dev.id);
       if (ui.open && ui.history) drawCharts(dev.id);
+    });
+  }
+
+  function collapseDetails(id) {
+    var ui = getUi(id);
+    if (!ui.open) return;
+    ui.open = false;
+    var card = findCard(id);
+    if (!card) return;
+    var body = card.querySelector('.morebody');
+    if (body) body.hidden = true;
+    var sum = card.querySelector('.sumlink');
+    if (sum) sum.textContent = 'Szczegóły ▾';
+  }
+
+  function collapseAllDetails(exceptId) {
+    Object.keys(uiState).forEach(function (k) {
+      if (k !== exceptId) collapseDetails(k);
     });
   }
 
@@ -689,10 +716,8 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
         badge.textContent = 'SPRAWDZAM…'; badge.className = 'badge';
       } else if (!st.online) {
         badge.textContent = 'OFFLINE'; badge.className = 'badge err';
-      } else if (st.on) {
-        badge.textContent = 'ONLINE'; badge.className = 'badge on';
       } else {
-        badge.textContent = 'ONLINE'; badge.className = 'badge off';
+        badge.textContent = 'ONLINE'; badge.className = 'badge online';
       }
       if (toggling[id]) {
         btn.className = 'power'; btn.disabled = true; ptxt.textContent = 'Przełączam…';
