@@ -19,7 +19,7 @@ except ImportError:
 import tuya_proto
 from tuya_proto import TuyaClient, TuyaError, energy_from_dps
 
-VERSION = "0.1.10"
+VERSION = "0.1.11"
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(BASE_DIR, "web")
 DATA_DIR = os.environ.get("TUYA_DATA_DIR", os.path.join(BASE_DIR, "data"))
@@ -110,7 +110,7 @@ def save_offsets(data):
 
 
 def load_settings():
-    default = {"sample_seconds": SAMPLE_SECONDS, "theme": "dark", "accent": "#2dd4bf", "background": "", "title": "TUYA-RPI"}
+    default = {"sample_seconds": SAMPLE_SECONDS, "theme": "dark", "accent": "#2dd4bf", "background": "", "title": "TUYA-RPI", "panel_alpha": 100}
     try:
         with open(SETTINGS_FILE, "r", encoding="utf-8") as f:
             data = json.load(f)
@@ -142,6 +142,15 @@ def load_settings():
         title = title.strip()[:25].strip()
         if title:
             out["title"] = title
+    try:
+        pa = int(round(float(data.get("panel_alpha", 100))))
+        if pa < 0:
+            pa = 0
+        if pa > 100:
+            pa = 100
+        out["panel_alpha"] = pa
+    except Exception:
+        pass
     return out
 
 
@@ -904,6 +913,16 @@ class Handler(BaseHTTPRequestHandler):
                         self._json(400, {"ok": False, "error": "accent musi byc kolorem #rrggbb"})
                         return
                     cur["accent"] = accent.lower()
+                if "panel_alpha" in data:
+                    try:
+                        pa = int(round(float(data.get("panel_alpha"))))
+                    except Exception:
+                        self._json(400, {"ok": False, "error": "podaj panel_alpha (0..100)"})
+                        return
+                    if pa < 0 or pa > 100:
+                        self._json(400, {"ok": False, "error": "panel_alpha musi byc w zakresie 0..100"})
+                        return
+                    cur["panel_alpha"] = pa
                 if "title" in data:
                     title = data.get("title")
                     if not isinstance(title, str) or not (1 <= len(title.strip()) <= 25):

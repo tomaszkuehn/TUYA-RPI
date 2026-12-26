@@ -23,6 +23,11 @@
   --off: #64748b;
   --err: #f87171;
   --warn: #fbbf24;
+  --ui-alpha: 1;
+  --head-a: rgba(11, 18, 34, var(--ui-alpha));
+  --panel-a: rgba(22, 33, 59, var(--ui-alpha));
+  --panel2-a: rgba(29, 42, 71, var(--ui-alpha));
+  --input-a: rgba(11, 18, 34, var(--ui-alpha));
 }
 body.light {
   --bg: #eef2f7;
@@ -38,6 +43,10 @@ body.light {
   --on: #16a34a;
   --err: #dc2626;
   --warn: #b45309;
+  --head-a: rgba(255, 255, 255, var(--ui-alpha));
+  --panel-a: rgba(255, 255, 255, var(--ui-alpha));
+  --panel2-a: rgba(238, 242, 247, var(--ui-alpha));
+  --input-a: rgba(248, 250, 252, var(--ui-alpha));
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -58,7 +67,7 @@ header {
   align-items: center;
   gap: 18px;
   padding: 14px 20px;
-  background: var(--head);
+  background: var(--head-a);
   border-bottom: 1px solid var(--border);
   flex-wrap: wrap;
 }
@@ -78,7 +87,7 @@ header .title-input {
   font-family: inherit;
 }
 header .title-input:hover { border-color: var(--border); }
-header .title-input:focus { border-color: var(--accent); background: var(--input-bg); outline: none; }
+header .title-input:focus { border-color: var(--accent); background: var(--input-a); outline: none; }
 header .version { color: var(--muted); font-size: 12px; }
 .menu-wrap { position: relative; margin-left: auto; }
 button.gear {
@@ -100,7 +109,7 @@ button.gear:hover, button.gear.open { background: var(--accent); border-color: v
   position: absolute;
   right: 0;
   top: calc(100% + 6px);
-  background: var(--panel);
+  background: var(--panel-a);
   border: 1px solid var(--border);
   border-radius: 10px;
   padding: 6px;
@@ -141,7 +150,7 @@ button.act:disabled { opacity: 0.5; cursor: wait; }
 .muted { color: var(--muted); font-size: 13px; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(400px, 1fr)); gap: 14px; }
 .card {
-  background: var(--panel);
+  background: var(--panel-a);
   border: 1px solid var(--border);
   border-radius: 12px;
   padding: 16px;
@@ -218,7 +227,7 @@ button.power:disabled { opacity: .6; cursor: wait; }
 details.raw { margin-top: 10px; }
 details.raw summary { cursor: pointer; color: var(--muted); font-size: 13px; }
 details pre {
-  background: var(--input-bg);
+  background: var(--input-a);
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 8px;
@@ -228,7 +237,7 @@ details pre {
   word-break: break-all;
 }
 .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 12px 0 4px; }
-.tiles .tile { background: var(--panel2); border-radius: 8px; padding: 8px 10px; min-width: 0; }
+.tiles .tile { background: var(--panel2-a); border-radius: 8px; padding: 8px 10px; min-width: 0; }
 .tiles .tile .lbl { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; display: flex; align-items: center; justify-content: space-between; gap: 4px; }
 .tiles .tile .val { font-size: 16px; font-weight: 600; margin-top: 2px; white-space: nowrap; }
 button.mini {
@@ -263,7 +272,7 @@ button.range.active { background: var(--accent); color: var(--accent-text); bord
 canvas.chart, canvas.hourly {
   display: block;
   width: 100%;
-  background: var(--input-bg);
+  background: var(--input-a);
   border: 1px solid var(--border);
   border-radius: 8px;
 }
@@ -271,7 +280,7 @@ canvas.hourly { cursor: crosshair; }
 .formgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
 label.field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
 input, select, textarea {
-  background: var(--input-bg);
+  background: var(--input-a);
   color: var(--text);
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -455,6 +464,12 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
         </label>
         <label class="field">Obrazek tła (PNG / JPEG / WebP / GIF, max 3 MB)
           <input id="fBgFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif">
+        </label>
+        <label class="field">Przezroczystość elementów (tła kart i paneli — 0–100%)
+          <span style="display:flex;gap:8px;align-items:center">
+            <input id="fAlpha" type="range" min="0" max="100" step="1" value="100" style="flex:1;min-width:0;padding:0">
+            <span id="fAlphaVal" style="min-width:42px;text-align:right;color:var(--text)">100%</span>
+          </span>
         </label>
       </div>
       <div class="toolbar" style="margin-top:12px;margin-bottom:0">
@@ -747,7 +762,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
 
   var C_GRID = '#2b3a5c';
   var C_AXIS = '#94a3b8';
-  var appearance = { theme: 'dark', accent: '#2dd4bf', background: '' };
+  var appearance = { theme: 'dark', accent: '#2dd4bf', background: '', panel_alpha: 100 };
 
   function cssVar(name, fallback) {
     try {
@@ -775,14 +790,20 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
 
   function applyAppearance(s) {
     s = s || {};
+    var pa = 100;
+    if (s.panel_alpha !== undefined && s.panel_alpha !== null && isFinite(Number(s.panel_alpha))) {
+      pa = Math.max(0, Math.min(100, Math.round(Number(s.panel_alpha))));
+    }
     appearance = {
       theme: s.theme === 'light' ? 'light' : 'dark',
       accent: /^#[0-9a-fA-F]{6}$/.test(s.accent || '') ? s.accent.toLowerCase() : '#2dd4bf',
-      background: s.background || ''
+      background: s.background || '',
+      panel_alpha: pa
     };
     document.body.className = appearance.theme === 'light' ? 'light' : '';
     document.documentElement.style.setProperty('--accent', appearance.accent);
     document.documentElement.style.setProperty('--accent-text', hexLum(appearance.accent) > 0.55 ? '#06241f' : '#ffffff');
+    document.documentElement.style.setProperty('--ui-alpha', String(appearance.panel_alpha / 100));
     if (appearance.background) {
       document.body.style.backgroundImage = "url('/api/background?v=" + Date.now() + "')";
     } else {
@@ -793,6 +814,8 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     $('fTheme').value = appearance.theme;
     $('fAccent').value = appearance.accent;
     $('fAccentHex').value = appearance.accent;
+    $('fAlpha').value = appearance.panel_alpha;
+    $('fAlphaVal').textContent = appearance.panel_alpha + '%';
     var title = (s.title && String(s.title).trim()) || 'TUYA-RPI';
     appearance.title = title;
     var ti = $('appTitle');
@@ -1502,14 +1525,20 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     var v = this.value.trim();
     if (/^#[0-9a-fA-F]{6}$/.test(v)) $('fAccent').value = v;
   });
+  $('fAlpha').addEventListener('input', function () {
+    var v = Math.max(0, Math.min(100, Math.round(Number(this.value) || 0)));
+    $('fAlphaVal').textContent = v + '%';
+    document.documentElement.style.setProperty('--ui-alpha', String(v / 100));
+  });
   $('btnSaveAppearance').addEventListener('click', function () {
     var theme = $('fTheme').value === 'light' ? 'light' : 'dark';
     var accent = $('fAccentHex').value.trim();
+    var panelAlpha = Math.max(0, Math.min(100, Math.round(Number($('fAlpha').value) || 0)));
     if (!/^#[0-9a-fA-F]{6}$/.test(accent)) {
       showMsg($('appearanceInfo'), 'Kolor musi być w formacie #rrggbb.', false);
       return;
     }
-    api('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ theme: theme, accent: accent }) })
+    api('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ theme: theme, accent: accent, panel_alpha: panelAlpha }) })
       .then(function (j) {
         applyAppearance(j.settings);
         showMsg($('appearanceInfo'), 'Zapisano wygląd.', true);
