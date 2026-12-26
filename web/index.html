@@ -106,6 +106,17 @@ button.power {
   justify-content: center;
   gap: 8px;
   transition: background .15s, border-color .15s;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+}
+button.power.armed,
+button.power.on.armed,
+button.power.off.armed {
+  background: rgba(251,191,36,.22) !important;
+  border-color: var(--warn) !important;
+  color: var(--warn) !important;
+  box-shadow: 0 0 0 3px rgba(251,191,36,.35);
 }
 button.power .dot { width: 9px; height: 9px; border-radius: 50%; background: currentColor; display: inline-block; }
 button.power.on { background: rgba(34,197,94,.18); border-color: var(--on); color: var(--on); box-shadow: 0 0 18px rgba(34,197,94,.18); }
@@ -297,6 +308,7 @@ td .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; word
   var busyStatus = false;
   var toggling = {};
   var uiState = {};
+  var DOUBLE_CLICK_MS = 1000;
 
   function $(id) { return document.getElementById(id); }
 
@@ -416,7 +428,25 @@ td .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; word
             loadHistory(id);
           });
         }
-        card.querySelector('button.power').addEventListener('click', function () { toggleDevice(card, id); });
+        card.querySelector('button.power').addEventListener('click', function () {
+          var btn = this;
+          if (toggling[id] || btn.disabled) return;
+          var now = Date.now();
+          if (btn._lastClick && now - btn._lastClick <= DOUBLE_CLICK_MS) {
+            btn._lastClick = 0;
+            clearTimeout(btn._armTimer);
+            btn.classList.remove('armed');
+            toggleDevice(card, id);
+          } else {
+            btn._lastClick = now;
+            btn.classList.add('armed');
+            clearTimeout(btn._armTimer);
+            btn._armTimer = setTimeout(function () {
+              btn.classList.remove('armed');
+              btn._lastClick = 0;
+            }, DOUBLE_CLICK_MS);
+          }
+        });
         card.querySelector('button[data-reset]').addEventListener('click', function () {
           var b = this;
           if (!confirm('Wyzerować licznik energii (kWh) dla ' + id + ' ?')) return;
@@ -488,12 +518,13 @@ td .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; word
         btn.className = 'power offline'; btn.disabled = true; btn.title = st && st.error ? st.error : '';
         ptxt.textContent = !st ? 'SPRAWDZAM…' : 'BRAK POŁĄCZENIA';
       } else if (st.on) {
-        btn.className = 'power on'; btn.disabled = false; btn.title = 'Kliknij, aby wyłączyć';
+        btn.className = 'power on'; btn.disabled = false; btn.title = 'Kliknij dwukrotnie, aby wyłączyć';
         ptxt.textContent = 'WŁĄCZONE';
       } else {
-        btn.className = 'power off'; btn.disabled = false; btn.title = 'Kliknij, aby włączyć';
+        btn.className = 'power off'; btn.disabled = false; btn.title = 'Kliknij dwukrotnie, aby włączyć';
         ptxt.textContent = 'WYŁĄCZONE';
       }
+      if (btn._lastClick && Date.now() - btn._lastClick <= DOUBLE_CLICK_MS && !btn.disabled) btn.classList.add('armed');
       if (st && st.error) { errEl.hidden = false; errEl.textContent = st.error; }
       else { errEl.hidden = true; errEl.textContent = ''; }
       var en = st && st.energy ? st.energy : {};
