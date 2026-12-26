@@ -433,8 +433,7 @@ def history_payload(dev_id, hours):
         return round(max(0.0, (wh - offset) / 1000.0), 3)
 
     hstart = (now // 3600 - 23) * 3600
-    e_clip = max(hstart, reset_at) if reset_at else hstart
-    e_buckets = integrate_power_wh(raw, hstart, now, clip_start=e_clip) if e_clip < now else {}
+    e_buckets = integrate_power_wh(raw, hstart, now)
     energy_hourly = []
     for i in range(24):
         hs = hstart + i * 3600
@@ -442,6 +441,43 @@ def history_payload(dev_id, hours):
         energy_hourly.append([hs, kwh])
 
     buckets = [[hstart + i * 3600, 0.0] for i in range(24)]
+    load_secs = [0.0] * 24
+    max_gap = max(120.0, current_sample_seconds() * 3.0)
+
+    def mark_load(t0, t1):
+        t1 = min(t1, t0 + max_gap)
+        a = max(t0, hstart)
+        b = min(t1, now)
+        if b <= a:
+            return
+        cur = a
+        while cur < b:
+            idx = int((cur - hstart) // 3600)
+            if idx < 0:
+                idx = 0
+            if idx > 23:
+                break
+            seg_end = min(b, hstart + (idx + 1) * 3600)
+            load_secs[idx] += seg_end - cur
+            cur = seg_end
+
+    for i in range(len(raw) - 1):
+        s0 = raw[i]
+        s1 = raw[i + 1]
+        if not (isinstance(s0, list) and isinstance(s1, list) and len(s0) >= 6 and len(s1) >= 6):
+            continue
+        p0 = _num(s0[2])
+        p1 = _num(s1[2])
+        if p0 is not None and p1 is not None and max(p0, p1) > 1.0:
+            mark_load(s0[0], s1[0])
+    if raw:
+        llast = raw[-1]
+        if isinstance(llast, list) and len(llast) >= 6:
+            pl = _num(llast[2])
+            if pl is not None and pl > 1.0:
+                mark_load(llast[0], now)
+    load_hourly = [[buckets[i][0], int(min(3600, round(load_secs[i])))] for i in range(24)]
+
     for i in range(len(raw) - 1):
         s0 = raw[i]
         s1 = raw[i + 1]
@@ -501,7 +537,7 @@ def history_payload(dev_id, hours):
     return {
         "ok": True, "id": dev_id, "now": now, "start": start, "hours": hours,
         "samples": points, "hourly": hourly, "energy_hourly": energy_hourly,
-        "hourly_start": hstart,
+        "load_hourly": load_hourly, "hourly_start": hstart,
         "energy": {"offset_wh": offset, "raw_wh": last_raw, "reset_at": reset_at},
         "sample_seconds": current_sample_seconds(),
     }

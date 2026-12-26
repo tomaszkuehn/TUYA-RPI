@@ -180,6 +180,7 @@ button.range.active { background: var(--accent); color: #06241f; border-color: v
 .chartlbl { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
 .legend-on { color: var(--on); }
 .legend-off { color: #94a3b8; }
+.legend-energy { color: #f472b6; }
 canvas.chart, canvas.hourly {
   display: block;
   width: 100%;
@@ -414,7 +415,8 @@ td .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; word
           '<div class="chartwrap"><div class="chartlbl">Prąd (A)</div><canvas class="chart" data-metric="current"></canvas></div>' +
           '<div class="chartwrap"><div class="chartlbl">Energia — zużycie godzinowe (kWh), ostatnie 24 h <span class="energyinfo muted"></span></div><canvas class="chart" data-metric="energy"></canvas></div>' +
           '<div class="chartwrap"><div class="chartlbl">Włączony / wyłączony — ostatnie 24 h ' +
-            '<span class="legend-on">■ włączony</span> <span class="legend-off">■ wyłączony</span></div>' +
+            '<span class="legend-on">■ włączony</span> <span class="legend-off">■ wyłączony</span> ' +
+            '<span class="legend-energy">▮ pobór energii (czas)</span></div>' +
             '<canvas class="hourly"></canvas></div>' +
           '<div class="raw"><details><summary>Surowy stan (dps)</summary><pre></pre></details></div>' +
         '</div></div>';
@@ -666,7 +668,7 @@ td .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; word
     ctx.fillText(last[1].toFixed(digits) + ' ' + unit, w - padR + 4, Y(last[1]));
   }
 
-  function drawHourly(canvas, hourly, hstart, infoEl) {
+  function drawHourly(canvas, hourly, hstart, infoEl, energyHourly, loadHourly) {
     if (!canvas) return;
     var d = prepCanvas(canvas, 96);
     if (!d) return;
@@ -676,6 +678,15 @@ td .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; word
     var innerW = w - padL - padR, innerH = h - padT - padB;
     var bw = innerW / n;
     var totalOn = 0;
+    var totalLoad = 0;
+    var eMap = {};
+    var lMap = {};
+    var totalKwh = 0;
+    (energyHourly || []).forEach(function (e) {
+      eMap[e[0]] = e[1] || 0;
+      totalKwh += e[1] || 0;
+    });
+    (loadHourly || []).forEach(function (l) { lMap[l[0]] = l[1] || 0; });
     for (var i = 0; i < hourly.length; i++) {
       var hb = hourly[i];
       var secs = hb[1] || 0;
@@ -689,6 +700,15 @@ td .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; word
         ctx.fillStyle = '#22c55e';
         ctx.fillRect(x + 0.5, padT + innerH - bh, Math.max(1, bw - 1), bh);
       }
+      var lsecs = lMap[hb[0]] || 0;
+      totalLoad += lsecs;
+      if (lsecs > 0) {
+        var lfrac = Math.max(0, Math.min(1, lsecs / 3600));
+        var lbh = Math.max(1.5, innerH * lfrac);
+        var lw = Math.max(1, (bw - 1) * 0.55);
+        ctx.fillStyle = '#f472b6';
+        ctx.fillRect(x + (bw - lw) / 2, padT + innerH - lbh, lw, lbh);
+      }
     }
     ctx.fillStyle = C_AXIS;
     ctx.font = '10px sans-serif';
@@ -701,7 +721,11 @@ td .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; word
       if (k === 0) { ctx.textAlign = 'left'; xx = padL; } else ctx.textAlign = 'center';
       ctx.fillText(label, xx, h - padB + 4);
     }
-    var summary = 'łącznie włączony: ' + Math.floor(totalOn / 3600) + ' h ' + Math.round((totalOn % 3600) / 60) + ' min';
+    function durTxt(sec) {
+      var m = Math.round(sec / 60);
+      return Math.floor(m / 60) + ' h ' + (m % 60) + ' min';
+    }
+    var summary = 'łącznie włączony: ' + durTxt(totalOn) + ' · pobór energii: ' + durTxt(totalLoad) + ' · zużycie: ' + totalKwh.toFixed(4) + ' kWh';
     if (infoEl) infoEl.textContent = summary;
     canvas.onmousemove = function (e) {
       if (!infoEl) return;
@@ -714,9 +738,12 @@ td .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; word
       var a = new Date(hb2[0] * 1000);
       var b = new Date((hb2[0] + 3600) * 1000);
       var offMin = 60 - onMin;
+      var kwh2 = eMap[hb2[0]] || 0;
+      var lsec2 = lMap[hb2[0]] || 0;
       infoEl.textContent = pad2(a.getHours()) + ':00–' + pad2(b.getHours()) + ':00 · włączony ' +
         Math.floor(onMin / 60) + ' h ' + (onMin % 60) + ' min, wyłączony ' +
-        Math.floor(offMin / 60) + ' h ' + (offMin % 60) + ' min';
+        Math.floor(offMin / 60) + ' h ' + (offMin % 60) + ' min · ' +
+        (lsec2 > 0 ? ('pobór energii ' + durTxt(lsec2) + ' (' + kwh2.toFixed(4) + ' kWh)') : 'brak poboru energii');
     };
     canvas.onmouseleave = function () { if (infoEl) infoEl.textContent = summary; };
   }
@@ -843,7 +870,7 @@ td .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; word
     var vAvg = averageSeries(series, 3, bucketSec, tStart, tEnd);
     drawLine(card.querySelector('canvas[data-metric="voltage"]'), vAvg.length ? vAvg : series, 3, '#fbbf24', 'V', 1, tStart, tEnd);
     drawLine(card.querySelector('canvas[data-metric="current"]'), series, 4, '#a78bfa', 'A', 3, tStart, tEnd);
-    drawHourly(card.querySelector('canvas.hourly'), hist.hourly || [], hist.hourly_start, card.querySelector('.chartinfo'));
+    drawHourly(card.querySelector('canvas.hourly'), hist.hourly || [], hist.hourly_start, card.querySelector('.chartinfo'), hist.energy_hourly || [], hist.load_hourly || []);
     drawEnergyBars(card.querySelector('canvas[data-metric="energy"]'), hist.energy_hourly || [], hist.hourly_start, card.querySelector('.energyinfo'));
     if (ui.error) {
       var info = card.querySelector('.chartinfo');
