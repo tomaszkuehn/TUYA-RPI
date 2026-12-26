@@ -19,7 +19,7 @@ except ImportError:
 import tuya_proto
 from tuya_proto import TuyaClient, TuyaError, energy_from_dps
 
-VERSION = "0.1.11"
+VERSION = "0.1.13"
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(BASE_DIR, "web")
 DATA_DIR = os.environ.get("TUYA_DATA_DIR", os.path.join(BASE_DIR, "data"))
@@ -28,6 +28,7 @@ HISTORY_DIR = os.path.join(DATA_DIR, "history")
 OFFSETS_FILE = os.path.join(DATA_DIR, "energy_offsets.json")
 SETTINGS_FILE = os.path.join(DATA_DIR, "settings.json")
 BACKGROUND_FILE = os.path.join(DATA_DIR, "background.img")
+HEATING_FILE = os.environ.get("TUYA_HEATING_FILE", "/var/www/html/temp.json")
 BG_MIMES = ("image/png", "image/jpeg", "image/webp", "image/gif")
 HISTORY_LOCK = threading.Lock()
 DATA_LOCK = threading.Lock()
@@ -161,6 +162,86 @@ def save_settings(data):
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=1)
     os.replace(tmp, SETTINGS_FILE)
+
+
+def _int_list(value, length=None):
+    out = []
+    if isinstance(value, list):
+        for x in value:
+            try:
+                out.append(int(x))
+            except Exception:
+                out.append(0)
+    if length is not None:
+        if len(out) > length:
+            out = out[-length:]
+        elif len(out) < length:
+            out = [0] * (length - len(out)) + out
+    return out
+
+
+def heating_snapshot():
+    res = {
+        "online": False,
+        "age_seconds": None,
+        "temp_c": None,
+        "heat_on_c": None,
+        "heat_off_c": None,
+        "temp_shift_c": 0.0,
+        "diff_shift_c": 0.0,
+        "heating": False,
+        "raw_heating": False,
+        "manual_run": 0,
+        "manual_pause": 0,
+        "manual_stop": 0,
+        "booster": 0,
+        "temp_arr": [],
+        "heat_arr": [],
+        "now": int(time.time()),
+    }
+    try:
+        mtime = os.path.getmtime(HEATING_FILE)
+        with open(HEATING_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except Exception:
+        return res
+    if not isinstance(data, dict):
+        return res
+    age = max(0.0, time.time() - mtime)
+    temp_arr = _int_list(data.get("TEMP_ARR"), 1440)
+    heat_arr = _int_list(data.get("HEAT_ARR"), 1440)
+    res["temp_arr"] = temp_arr
+    res["heat_arr"] = heat_arr
+    res["age_seconds"] = int(round(age))
+    res["online"] = age <= 60.0
+
+    def cdeg(key):
+        try:
+            return float(data.get(key)) / 100.0
+        except Exception:
+            return None
+
+    def idef(key):
+        try:
+            return int(data.get(key) or 0)
+        except Exception:
+            return 0
+
+    res["temp_c"] = cdeg("LAST_AVG")
+    res["heat_on_c"] = cdeg("HEAT_ON")
+    res["heat_off_c"] = cdeg("HEAT_OFF")
+    ts = cdeg("TEMP_SHIFT")
+    ds = cdeg("DIFF_SHIFT")
+    res["temp_shift_c"] = ts if ts is not None else 0.0
+    res["diff_shift_c"] = ds if ds is not None else 0.0
+    res["manual_run"] = idef("MANUAL_RUN")
+    res["manual_pause"] = idef("MANUAL_PAUSE")
+    res["manual_stop"] = idef("MANUAL_STOP")
+    res["booster"] = idef("BOOSTER")
+    heat_now = bool(heat_arr and heat_arr[-1])
+    res["raw_heating"] = heat_now
+    res["heating"] = bool(heat_now and not res["manual_stop"] and not res["manual_pause"])
+    return res
 
 
 def current_sample_seconds():
@@ -842,6 +923,11 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/status":
             devices = load_devices()
             self._json(200, {"ok": True, "devices": status_all(devices)})
+            return
+        if path == "/api/heating":
+            snap = heating_snapshot()
+            snap["ok"] = True
+            self._json(200, snap)
             return
         if path == "/api/discover":
             try:

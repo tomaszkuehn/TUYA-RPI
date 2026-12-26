@@ -162,6 +162,9 @@ button.act:disabled { opacity: 0.5; cursor: wait; }
 .device .row { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
 .device .name { font-size: 17px; font-weight: 600; cursor: pointer; }
 .device .sub { font-size: 12px; color: var(--muted); word-break: break-all; }
+.heating-card { max-width: 50%; }
+.heating-card .row { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.heating-card .name { font-size: 17px; font-weight: 600; }
 .badge {
   padding: 3px 10px;
   border-radius: 999px;
@@ -320,6 +323,9 @@ details.fold[open] > summary::before { content: '▾'; }
 input.locked, select.locked { opacity: .6; background: #101a30; border-style: dashed; cursor: not-allowed; }
 button.act.cancel { border-color: var(--warn); color: var(--warn); }
 .empty { color: var(--muted); padding: 30px 10px; text-align: center; }
+@media (max-width: 900px) {
+  .heating-card { max-width: 100%; }
+}
 @media (max-width: 600px) {
   main { padding: 10px; }
   header { padding: 10px 12px; gap: 10px; }
@@ -357,6 +363,32 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
   <section id="viewDevices">
     <div class="toolbar">
       <button id="btnRefresh" class="act primary" type="button">Odśwież stan</button>
+    </div>
+    <div id="heatingCard" class="card heating-card">
+      <div class="row">
+        <div class="name">Ogrzewanie</div>
+        <span id="heatBadge" class="badge">…</span>
+      </div>
+      <div class="tiles">
+        <div class="tile"><div class="lbl">Temperatura</div><div class="val" id="heatTemp">—</div></div>
+        <div class="tile"><div class="lbl">Załączenie</div><div class="val" id="heatOnVal">—</div></div>
+        <div class="tile"><div class="lbl">Wyłączenie</div><div class="val" id="heatOffVal">—</div></div>
+        <div class="tile"><div class="lbl">Korekta</div><div class="val" id="heatShiftVal">—</div></div>
+      </div>
+      <div class="ctlbar">
+        <span id="heatSum" class="sumlink">Szczegóły ▾</span>
+        <button id="btnHeatPanel" class="act" type="button">Panel ogrzewania ↗</button>
+      </div>
+      <div id="heatBody" class="morebody" hidden>
+        <div class="chartwrap">
+          <div class="chartlbl">Temperatura (24 h) — <span id="heatTempInfo" class="muted"></span></div>
+          <canvas id="heatTempChart" class="chart"></canvas>
+        </div>
+        <div class="chartwrap">
+          <div class="chartlbl">Grzanie (24 h) — <span id="heatBarsInfo" class="muted"></span></div>
+          <canvas id="heatBarsChart" class="hourly"></canvas>
+        </div>
+      </div>
     </div>
     <div id="devices" class="grid"></div>
   </section>
@@ -501,6 +533,9 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
   var busyStatus = false;
   var lastStatusKey = '';
   var toggling = {};
+  var heatOpen = false;
+  var heatData = null;
+  var heatKey = '';
   var uiState = {};
   var editingId = null;
   var DOUBLE_CLICK_MS = 1000;
@@ -632,6 +667,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
           var btn = this;
           if (toggling[id] || btn.disabled) return;
           collapseAllDetails(id);
+          collapseHeat();
           var now = Date.now();
           if (btn._lastClick && now - btn._lastClick <= DOUBLE_CLICK_MS) {
             btn._lastClick = 0;
@@ -662,6 +698,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
         function toggleMore() {
           if (!ui.open) {
             collapseAllDetails(id);
+            collapseHeat();
             ui.open = true;
           } else {
             ui.open = false;
@@ -843,7 +880,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     return { ctx: ctx, w: w, h: h };
   }
 
-  function drawLine(canvas, samples, idx, color, unit, digits, tStart, tEnd) {
+  function drawLine(canvas, samples, idx, color, unit, digits, tStart, tEnd, opts) {
     if (!canvas) return;
     var d = prepCanvas(canvas, 124);
     if (!d) return;
@@ -875,6 +912,15 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     for (var i = 1; i < pts.length; i++) {
       if (pts[i][1] < vmin) vmin = pts[i][1];
       if (pts[i][1] > vmax) vmax = pts[i][1];
+    }
+    if (opts && opts.hlines) {
+      for (var hi0 = 0; hi0 < opts.hlines.length; hi0++) {
+        var hv0 = opts.hlines[hi0].v;
+        if (typeof hv0 === 'number' && isFinite(hv0)) {
+          if (hv0 < vmin) vmin = hv0;
+          if (hv0 > vmax) vmax = hv0;
+        }
+      }
     }
     if (vmax - vmin < 1e-9) {
       var add = Math.abs(vmax) * 0.05 || 1;
@@ -941,6 +987,27 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     ctx.textBaseline = 'middle';
     ctx.font = '11px sans-serif';
     ctx.fillText(last[1].toFixed(digits) + ' ' + unit, w - padR + 4, Y(last[1]));
+    if (opts && opts.hlines) {
+      ctx.save();
+      ctx.setLineDash([4, 3]);
+      ctx.lineWidth = 1;
+      ctx.font = '10px sans-serif';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'bottom';
+      for (var hi = 0; hi < opts.hlines.length; hi++) {
+        var hl = opts.hlines[hi];
+        if (typeof hl.v !== 'number' || !isFinite(hl.v)) continue;
+        var hy = Y(hl.v);
+        ctx.strokeStyle = hl.color || C_AXIS;
+        ctx.beginPath();
+        ctx.moveTo(padL, hy);
+        ctx.lineTo(w - padR, hy);
+        ctx.stroke();
+        ctx.fillStyle = hl.color || C_AXIS;
+        ctx.fillText(hl.label, padL + 4, hy - 2);
+      }
+      ctx.restore();
+    }
   }
 
   function drawHourly(canvas, hourly, hstart, infoEl, energyHourly, loadHourly) {
@@ -1126,6 +1193,123 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
       infoEl.textContent = pad2(a.getHours()) + ':00–' + pad2(b.getHours()) + ':00 · ' + (item[1] || 0).toFixed(4) + ' kWh';
     };
     canvas.onmouseleave = function () { if (infoEl) infoEl.textContent = summary; };
+  }
+
+  function drawHeatBars(canvas, arr, infoEl) {
+    if (!canvas) return;
+    var d = prepCanvas(canvas, 96);
+    if (!d) return;
+    var ctx = d.ctx, w = d.w, h = d.h;
+    var padL = 8, padR = 8, padT = 8, padB = 18;
+    var innerW = w - padL - padR, innerH = h - padT - padB;
+    var n = arr.length || 1440;
+    var bw = innerW / n;
+    var onMin = 0;
+    for (var i = 0; i < arr.length; i++) {
+      var on = arr[i] ? 1 : 0;
+      if (on) onMin++;
+      var x = padL + i * bw;
+      ctx.fillStyle = 'rgba(100,116,139,.22)';
+      ctx.fillRect(x, padT, Math.max(1, bw + 0.2), innerH);
+      if (on) {
+        ctx.fillStyle = '#22c55e';
+        ctx.fillRect(x, padT, Math.max(1, bw + 0.2), innerH);
+      }
+    }
+    ctx.fillStyle = C_AXIS;
+    ctx.font = '10px sans-serif';
+    ctx.textBaseline = 'top';
+    var nowMin = Math.floor(Date.now() / 60000) * 60;
+    for (var k = 0; k < n; k += 180) {
+      var ts = nowMin - (n - 1 - k) * 60;
+      var dt = new Date(ts * 1000);
+      var label = pad2(dt.getHours()) + ':' + pad2(dt.getMinutes());
+      var xx = padL + k * bw + bw / 2;
+      if (k === 0) { ctx.textAlign = 'left'; xx = padL; } else ctx.textAlign = 'center';
+      ctx.fillText(label, xx, h - padB + 4);
+    }
+    if (infoEl) infoEl.textContent = 'łącznie grzanie: ' + Math.floor(onMin / 60) + ' h ' + (onMin % 60) + ' min';
+  }
+
+  function drawHeatingCharts() {
+    var d = heatData;
+    if (!d || !heatOpen) return;
+    var arr = d.temp_arr || [];
+    var nowMin = Math.floor(Date.now() / 60000) * 60;
+    var tEnd = nowMin;
+    var n = arr.length || 1440;
+    var tStart = tEnd - (n - 1) * 60;
+    var samples = [];
+    for (var i = 0; i < arr.length; i++) {
+      var v = arr[i] / 100;
+      if (v > 5 && v < 60) samples.push([tStart + i * 60, 0, v]);
+    }
+    var hlines = [];
+    if (typeof d.heat_on_c === 'number' && isFinite(d.heat_on_c)) {
+      hlines.push({ v: d.heat_on_c, color: '#22c55e', label: 'załącz ' + d.heat_on_c.toFixed(1) + ' °C' });
+    }
+    if (typeof d.heat_off_c === 'number' && isFinite(d.heat_off_c)) {
+      hlines.push({ v: d.heat_off_c, color: '#f87171', label: 'wyłącz ' + d.heat_off_c.toFixed(1) + ' °C' });
+    }
+    drawLine($('heatTempChart'), samples, 2, '#f97316', '°C', 1, tStart, tEnd, { hlines: hlines });
+    var ti = $('heatTempInfo');
+    if (ti) {
+      if (!samples.length) ti.textContent = 'brak danych';
+      else {
+        var lastT = samples[samples.length - 1][2];
+        ti.textContent = 'teraz ' + lastT.toFixed(1) + ' °C' +
+          (typeof d.heat_on_c === 'number' ? ' · zakres ' + d.heat_on_c.toFixed(2) + '–' + (typeof d.heat_off_c === 'number' ? d.heat_off_c.toFixed(2) : '—') + ' °C' : '') +
+          (d.manual_stop ? ' · ZATRZYMANE' : '') +
+          (d.manual_pause ? ' · PAUZA' : '') +
+          (d.manual_run ? ' · RĘCZNY' : '');
+      }
+    }
+    drawHeatBars($('heatBarsChart'), d.heat_arr || [], $('heatBarsInfo'));
+  }
+
+  function renderHeating() {
+    var d = heatData;
+    if (!d) return;
+    var badge = $('heatBadge');
+    if (!d.online) {
+      badge.textContent = 'OFFLINE';
+      badge.className = 'badge err';
+    } else if (d.heating) {
+      badge.textContent = 'GRZEJE';
+      badge.className = 'badge online';
+    } else if (d.manual_stop) {
+      badge.textContent = 'ZATRZYMANE';
+      badge.className = 'badge off';
+    } else if (d.manual_pause) {
+      badge.textContent = 'PAUZA';
+      badge.className = 'badge off';
+    } else {
+      badge.textContent = 'CZUWANIE';
+      badge.className = 'badge off';
+    }
+    $('heatTemp').textContent = d.online ? fmt(d.temp_c, '°C', 1) : '—';
+    $('heatOnVal').textContent = d.heat_on_c === null ? '—' : fmt(d.heat_on_c, '°C', 1);
+    $('heatOffVal').textContent = d.heat_off_c === null ? '—' : fmt(d.heat_off_c, '°C', 1);
+    $('heatShiftVal').textContent = d.online ?
+      ((d.temp_shift_c >= 0 ? '+' : '') + Number(d.temp_shift_c).toFixed(2) + ' °C') : '—';
+    if (heatOpen) drawHeatingCharts();
+  }
+
+  function collapseHeat() {
+    if (!heatOpen) return;
+    heatOpen = false;
+    $('heatBody').hidden = true;
+    $('heatSum').textContent = 'Szczegóły ▾';
+  }
+
+  function loadHeating() {
+    return api('/api/heating').then(function (j) {
+      var key = JSON.stringify(j);
+      if (key === heatKey) return;
+      heatKey = key;
+      heatData = j;
+      renderHeating();
+    }).catch(function () {});
   }
 
   function drawCharts(id) {
@@ -1475,7 +1659,24 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
   $('appTitle').addEventListener('keydown', function (e) {
     if (e.key === 'Enter') this.blur();
   });
-  $('btnRefresh').addEventListener('click', function () { loadStatus(); });
+  $('btnRefresh').addEventListener('click', function () { loadStatus(); loadHeating(); });
+  $('heatSum').addEventListener('click', function () {
+    if (!heatOpen) {
+      collapseAllDetails(null);
+      heatOpen = true;
+    } else {
+      heatOpen = false;
+    }
+    $('heatBody').hidden = !heatOpen;
+    $('heatSum').textContent = heatOpen ? 'Szczegóły ▴' : 'Szczegóły ▾';
+    if (heatOpen) {
+      loadHeating();
+      if (heatData) drawHeatingCharts();
+    }
+  });
+  $('btnHeatPanel').addEventListener('click', function () {
+    window.open(location.protocol + '//' + location.hostname + '/tmp.html', '_blank');
+  });
   $('btnDiscover').addEventListener('click', discover);
   $('btnSave').addEventListener('click', saveDevice);
   $('btnClear').addEventListener('click', clearForm);
@@ -1658,17 +1859,19 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
         var ui = getUi(dev.id);
         if (ui.open && ui.history) drawCharts(dev.id);
       });
+      if (heatOpen) drawHeatingCharts();
     }, 200);
   });
 
   loadConfig().then(function () {
     loadSettings();
     loadStatus();
+    loadHeating();
     api('/api/health').then(function (j) {
       if (j.version) $('appVersion').textContent = 'v' + j.version;
     }).catch(function () {});
     timer = setInterval(function () {
-      if (!document.hidden) loadStatus();
+      if (!document.hidden) { loadStatus(); loadHeating(); }
     }, 5000);
     setInterval(function () {
       if (document.hidden) return;
