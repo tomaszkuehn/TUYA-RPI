@@ -1,0 +1,20 @@
+[Unit]
+Description=TUYA-RPI panel webowy (sterowanie wylacznikami Tuya/LEDLUX)
+After=network.target
+
+[Service]
+Type=simple
+User=tuya-panel
+Group=tuya-panel
+WorkingDirectory=/opt/TUYA-RPI
+ExecStart=/usr/bin/python3 /opt/TUYA-RPI/app.py
+Restart=always
+RestartSec=5
+Environment=TUYA_PANEL_HOST=0.0.0.0
+Environment=TUYA_PANEL_PORT=8090
+Environment=TUYA_DATA_DIR=/opt/TUYA-RPI/data
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,922 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TUYA-RPI</title>
+<style>
+:root {
+  --bg: #0f172a;
+  --panel: #16213b;
+  --panel2: #1d2a47;
+  --border: #2b3a5c;
+  --text: #e6edf7;
+  --muted: #94a3b8;
+  --accent: #2dd4bf;
+  --accent2: #14b8a6;
+  --on: #22c55e;
+  --off: #64748b;
+  --err: #f87171;
+  --warn: #fbbf24;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 15px;
+}
+header {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 14px 20px;
+  background: #0b1222;
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+header h1 { margin: 0; font-size: 20px; letter-spacing: 1px; color: var(--accent); }
+nav { display: flex; gap: 8px; }
+nav button {
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  padding: 8px 16px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 14px;
+}
+nav button.active { background: var(--accent); color: #06241f; border-color: var(--accent); font-weight: 600; }
+main { padding: 20px; max-width: 1400px; margin: 0 auto; }
+.toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
+button.act {
+  background: var(--panel2);
+  color: var(--text);
+  border: 1px solid var(--border);
+  padding: 8px 16px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 14px;
+}
+button.act:hover { border-color: var(--accent); }
+button.act.primary { background: var(--accent); color: #06241f; border-color: var(--accent); font-weight: 600; }
+button.act.danger { border-color: #7f1d1d; color: #fca5a5; }
+button.act:disabled { opacity: 0.5; cursor: wait; }
+.muted { color: var(--muted); font-size: 13px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(400px, 1fr)); gap: 14px; }
+.card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px;
+  margin-bottom: 14px;
+}
+.card h2 { margin: 0 0 12px; font-size: 16px; color: var(--accent); }
+.device .row { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.device .name { font-size: 17px; font-weight: 600; }
+.device .sub { font-size: 12px; color: var(--muted); word-break: break-all; }
+.badge {
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  border: 1px solid var(--border);
+  color: var(--muted);
+}
+.badge.on { background: rgba(34,197,94,.15); color: var(--on); border-color: rgba(34,197,94,.4); }
+.badge.off { background: rgba(100,116,139,.2); color: #cbd5e1; }
+.badge.err { background: rgba(248,113,113,.12); color: var(--err); border-color: rgba(248,113,113,.4); }
+button.power {
+  width: 100%;
+  margin-top: 12px;
+  padding: 16px;
+  border-radius: 12px;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  border: 2px solid var(--border);
+  background: var(--panel2);
+  color: #cbd5e1;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  transition: background .15s, border-color .15s;
+}
+button.power .dot { width: 12px; height: 12px; border-radius: 50%; background: currentColor; display: inline-block; }
+button.power.on { background: rgba(34,197,94,.18); border-color: var(--on); color: var(--on); box-shadow: 0 0 18px rgba(34,197,94,.18); }
+button.power.off { background: rgba(100,116,139,.15); border-color: #475569; color: #cbd5e1; }
+button.power.offline { opacity: .55; cursor: not-allowed; }
+button.power:disabled { opacity: .6; cursor: wait; }
+.errmsg { color: var(--err); font-size: 13px; margin-top: 8px; word-break: break-word; }
+details.more { margin-top: 12px; }
+details.more > summary { cursor: pointer; color: var(--accent); font-size: 13px; }
+details.raw { margin-top: 10px; }
+details.raw summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+details pre {
+  background: #0b1222;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px;
+  font-size: 12px;
+  overflow-x: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 12px 0 4px; }
+.tiles .tile { background: var(--panel2); border-radius: 8px; padding: 8px 10px; min-width: 0; }
+.tiles .tile .lbl { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+.tiles .tile .val { font-size: 16px; font-weight: 600; margin-top: 2px; white-space: nowrap; }
+button.mini {
+  font-size: 9px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--muted);
+  cursor: pointer;
+  text-transform: uppercase;
+  letter-spacing: .3px;
+}
+button.mini:hover { border-color: var(--accent); color: var(--text); }
+.chartctl { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 10px 0 6px; }
+.chartinfo { margin-left: auto; }
+button.range {
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--muted);
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  cursor: pointer;
+}
+button.range.active { background: var(--accent); color: #06241f; border-color: var(--accent); font-weight: 600; }
+.chartwrap { margin-top: 10px; }
+.chartlbl { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+.legend-on { color: var(--on); }
+.legend-off { color: #94a3b8; }
+canvas.chart, canvas.hourly {
+  display: block;
+  width: 100%;
+  background: #0b1222;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+canvas.hourly { cursor: crosshair; }
+.formgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+label.field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+input, select, textarea {
+  background: #0b1222;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 9px 10px;
+  font-size: 14px;
+  font-family: inherit;
+}
+input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); }
+textarea { width: 100%; resize: vertical; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+th { color: var(--muted); font-weight: 600; }
+td .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; word-break: break-all; }
+.msg { font-size: 13px; margin-left: 10px; }
+.msg.ok { color: var(--on); }
+.msg.bad { color: var(--err); }
+.info { color: var(--warn); margin: 10px 0; font-size: 14px; }
+.empty { color: var(--muted); padding: 30px 10px; text-align: center; }
+@media (max-width: 600px) {
+  main { padding: 12px; }
+  .grid { grid-template-columns: 1fr; }
+  .tiles { grid-template-columns: 1fr 1fr; }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>TUYA-RPI</h1>
+  <nav>
+    <button id="tabDevices" class="active" type="button">Urządzenia</button>
+    <button id="tabAdmin" type="button">Administracja</button>
+  </nav>
+</header>
+<main>
+  <section id="viewDevices">
+    <div class="toolbar">
+      <button id="btnRefresh" class="act primary" type="button">Odśwież stan</button>
+      <button id="btnDiscover" class="act" type="button">Wyszukaj w sieci</button>
+      <span id="scanInfo" class="muted"></span>
+      <span id="autoInfo" class="muted"></span>
+    </div>
+    <div id="scanResults"></div>
+    <div id="devices" class="grid"></div>
+  </section>
+
+  <section id="viewAdmin" hidden>
+    <div class="card">
+      <h2>Dodaj / edytuj urządzenie</h2>
+      <div class="formgrid">
+        <label class="field">Device ID
+          <input id="fId" type="text" placeholder="np. eb1234567890abcdef" autocomplete="off">
+        </label>
+        <label class="field">Nazwa (opcjonalnie)
+          <input id="fName" type="text" placeholder="np. Gniazdko salon" autocomplete="off">
+        </label>
+        <label class="field">Adres IP
+          <input id="fIp" type="text" placeholder="192.168.1.50" autocomplete="off">
+        </label>
+        <label class="field">Local key
+          <input id="fKey" type="text" placeholder="16 znaków z tinytuya wizard" autocomplete="off">
+        </label>
+        <label class="field">Wersja protokołu
+          <select id="fVersion">
+            <option value="3.3">3.3</option>
+            <option value="3.4">3.4</option>
+            <option value="3.5">3.5</option>
+          </select>
+        </label>
+        <label class="field">DP przekaźnika
+          <input id="fDp" type="text" value="1" autocomplete="off">
+        </label>
+      </div>
+      <div class="toolbar" style="margin-top:14px; margin-bottom:0">
+        <button id="btnSave" class="act primary" type="button">Zapisz</button>
+        <button id="btnClear" class="act" type="button">Wyczyść formularz</button>
+        <span id="saveInfo" class="msg"></span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Wklej dane urządzeń (np. devices.json z tinytuya wizard)</h2>
+      <p class="muted">Wybierz plik JSON (np. devices.json z tinytuya wizard) albo wklej tablicę JSON / obiekt urządzenia / cały plik. Pola: id / gwId, key / local_key, ip, version (3.3 / 3.4 / 3.5), opcjonalnie name, dp.</p>
+      <div class="toolbar" style="margin-bottom:10px">
+        <label class="act" style="display:inline-flex;align-items:center;gap:8px;cursor:pointer">
+          Wybierz plik JSON…
+          <input id="fFile" type="file" accept=".json,application/json,text/plain" style="display:none">
+        </label>
+        <span id="fileName" class="muted"></span>
+      </div>
+      <textarea id="fImport" rows="7" placeholder='[{"name":"LEDLUX","id":"...","key":"...","ip":"192.168.1.50","version":"3.5"}]'></textarea>
+      <div class="toolbar" style="margin-top:12px; margin-bottom:0">
+        <button id="btnImport" class="act primary" type="button">Importuj z pola</button>
+        <span id="importInfo" class="msg"></span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Zapisane urządzenia</h2>
+      <table>
+        <thead>
+          <tr><th>Nazwa</th><th>Device ID</th><th>IP</th><th>Wersja</th><th>DP</th><th></th></tr>
+        </thead>
+        <tbody id="tblBody"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<script>
+(function () {
+  var config = [];
+  var statusMap = {};
+  var timer = null;
+  var busyStatus = false;
+  var toggling = {};
+  var uiState = {};
+
+  function $(id) { return document.getElementById(id); }
+
+  function esc(v) {
+    return String(v === null || v === undefined ? '' : v)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+
+  function api(url, opts) {
+    return fetch(url, opts).then(function (r) {
+      return r.text().then(function (t) {
+        var j;
+        try { j = JSON.parse(t); } catch (e) { throw new Error('Niepoprawna odpowiedź serwera (HTTP ' + r.status + ')'); }
+        if (!r.ok || j.ok === false) { throw new Error(j.error || ('HTTP ' + r.status)); }
+        return j;
+      });
+    });
+  }
+
+  function showMsg(el, text, ok) {
+    el.textContent = text || '';
+    el.className = 'msg ' + (ok ? 'ok' : 'bad');
+  }
+
+  function fmt(v, unit, digits) {
+    if (v === null || v === undefined) return '—';
+    var n = Number(v);
+    if (!isFinite(n)) return '—';
+    return n.toFixed(digits === undefined ? 1 : digits) + ' ' + unit;
+  }
+
+  function getUi(id) {
+    if (!uiState[id]) uiState[id] = { open: false, hours: 24, history: null, historyAt: 0, drawnAt: 0, error: null };
+    return uiState[id];
+  }
+
+  function findCard(id) {
+    var cards = document.querySelectorAll('#devices .device');
+    for (var i = 0; i < cards.length; i++) {
+      if (cards[i].getAttribute('data-id') === id) return cards[i];
+    }
+    return null;
+  }
+
+  function setTab(which) {
+    $('tabDevices').className = which === 'devices' ? 'active' : '';
+    $('tabAdmin').className = which === 'admin' ? 'active' : '';
+    $('viewDevices').hidden = which !== 'devices';
+    $('viewAdmin').hidden = which !== 'admin';
+  }
+
+  function renderDevices() {
+    var box = $('devices');
+    if (!config.length) {
+      box.innerHTML = '<div class="empty">Brak skonfigurowanych urządzeń.<br>Przejdź do <b>Administracja</b> i wklej dane (devices.json z tinytuya wizard lub ręcznie), ' +
+        'albo kliknij <b>Wyszukaj w sieci</b>.</div>';
+      return;
+    }
+    var html = '';
+    config.forEach(function (dev) {
+      var ui = getUi(dev.id);
+      html += '<div class="card device" data-id="' + esc(dev.id) + '">' +
+        '<div class="row"><div><div class="name">' + esc(dev.name) + '</div>' +
+        '<div class="sub">' + esc(dev.id) + '</div></div>' +
+        '<span class="badge">…</span></div>' +
+        '<button class="power" type="button"><span class="dot"></span><span class="ptxt">SPRAWDZAM…</span></button>' +
+        '<div class="errmsg" hidden></div>' +
+        '<details class="more"' + (ui.open ? ' open' : '') + '><summary>Szczegóły</summary>' +
+          '<div class="tiles">' +
+            '<div class="tile"><div class="lbl">Moc</div><div class="val" data-f="power">—</div></div>' +
+            '<div class="tile"><div class="lbl">Napięcie</div><div class="val" data-f="voltage">—</div></div>' +
+            '<div class="tile"><div class="lbl">Prąd</div><div class="val" data-f="current">—</div></div>' +
+            '<div class="tile"><div class="lbl">Energia <button class="mini" type="button" data-reset="1" title="Wyzeruj licznik kWh">reset</button></div><div class="val" data-f="energy">—</div></div>' +
+          '</div>' +
+          '<div class="chartctl">' +
+            '<span class="muted">Zakres:</span>' +
+            '<button class="range" type="button" data-hours="1">1 h</button>' +
+            '<button class="range" type="button" data-hours="6">6 h</button>' +
+            '<button class="range" type="button" data-hours="24">24 h</button>' +
+            '<button class="range" type="button" data-hours="168">7 dni</button>' +
+            '<span class="chartinfo muted"></span>' +
+          '</div>' +
+          '<div class="chartwrap"><div class="chartlbl">Moc (W)</div><canvas class="chart" data-metric="power"></canvas></div>' +
+          '<div class="chartwrap"><div class="chartlbl">Napięcie (V)</div><canvas class="chart" data-metric="voltage"></canvas></div>' +
+          '<div class="chartwrap"><div class="chartlbl">Prąd (A)</div><canvas class="chart" data-metric="current"></canvas></div>' +
+          '<div class="chartwrap"><div class="chartlbl">Energia (kWh)</div><canvas class="chart" data-metric="energy"></canvas></div>' +
+          '<div class="chartwrap"><div class="chartlbl">Włączony / wyłączony — ostatnie 24 h ' +
+            '<span class="legend-on">■ włączony</span> <span class="legend-off">■ wyłączony</span></div>' +
+            '<canvas class="hourly"></canvas></div>' +
+          '<div class="raw"><details><summary>Surowy stan (dps)</summary><pre></pre></details></div>' +
+        '</details></div>';
+    });
+    box.innerHTML = html;
+    var cards = box.querySelectorAll('.device');
+    for (var i = 0; i < cards.length; i++) {
+      (function (card) {
+        var id = card.getAttribute('data-id');
+        var ui = getUi(id);
+        var ranges = card.querySelectorAll('button[data-hours]');
+        function markRange() {
+          for (var r = 0; r < ranges.length; r++) {
+            var h = Number(ranges[r].getAttribute('data-hours'));
+            ranges[r].className = 'range' + (h === ui.hours ? ' active' : '');
+          }
+        }
+        markRange();
+        for (var r = 0; r < ranges.length; r++) {
+          ranges[r].addEventListener('click', function () {
+            ui.hours = Number(this.getAttribute('data-hours'));
+            markRange();
+            loadHistory(id);
+          });
+        }
+        card.querySelector('button.power').addEventListener('click', function () { toggleDevice(card, id); });
+        card.querySelector('button[data-reset]').addEventListener('click', function () {
+          var b = this;
+          if (!confirm('Wyzerować licznik energii (kWh) dla ' + id + ' ?')) return;
+          b.disabled = true;
+          api('/api/devices/' + encodeURIComponent(id) + '/reset-energy', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+            .then(function () { return loadStatus(); })
+            .then(function () { return loadHistory(id); })
+            .catch(function (e) { alert('Błąd: ' + e.message); })
+            .then(function () { b.disabled = false; });
+        });
+        var det = card.querySelector('details.more');
+        det.addEventListener('toggle', function () {
+          ui.open = det.open;
+          if (det.open) {
+            if (ui.history) drawCharts(id);
+            loadHistory(id);
+          }
+        });
+      })(cards[i]);
+    }
+    updateCards();
+    config.forEach(function (dev) {
+      var ui = getUi(dev.id);
+      if (ui.open && ui.history) drawCharts(dev.id);
+    });
+  }
+
+  function toggleDevice(card, id) {
+    if (toggling[id]) return;
+    toggling[id] = true;
+    updateCards();
+    api('/api/devices/' + encodeURIComponent(id) + '/toggle', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+      .then(function () { return loadStatus(); })
+      .catch(function (e) {
+        var errEl = card.querySelector('.errmsg');
+        if (errEl) { errEl.hidden = false; errEl.textContent = e.message; }
+      })
+      .then(function () { delete toggling[id]; updateCards(); });
+  }
+
+  function updateCards() {
+    var cards = $('devices').querySelectorAll('.device');
+    for (var i = 0; i < cards.length; i++) {
+      var card = cards[i];
+      var id = card.getAttribute('data-id');
+      var st = statusMap[id];
+      var badge = card.querySelector('.badge');
+      var btn = card.querySelector('button.power');
+      var ptxt = btn.querySelector('.ptxt');
+      var errEl = card.querySelector('.errmsg');
+      if (!st) {
+        badge.textContent = 'SPRAWDZAM…'; badge.className = 'badge';
+      } else if (!st.online) {
+        badge.textContent = 'OFFLINE'; badge.className = 'badge err';
+      } else if (st.on) {
+        badge.textContent = 'ONLINE'; badge.className = 'badge on';
+      } else {
+        badge.textContent = 'ONLINE'; badge.className = 'badge off';
+      }
+      if (toggling[id]) {
+        btn.className = 'power'; btn.disabled = true; ptxt.textContent = 'Przełączam…';
+      } else if (!st || !st.online) {
+        btn.className = 'power offline'; btn.disabled = true; btn.title = st && st.error ? st.error : '';
+        ptxt.textContent = !st ? 'SPRAWDZAM…' : 'BRAK POŁĄCZENIA';
+      } else if (st.on) {
+        btn.className = 'power on'; btn.disabled = false; btn.title = 'Kliknij, aby wyłączyć';
+        ptxt.textContent = 'WŁĄCZONE';
+      } else {
+        btn.className = 'power off'; btn.disabled = false; btn.title = 'Kliknij, aby włączyć';
+        ptxt.textContent = 'WYŁĄCZONE';
+      }
+      if (st && st.error) { errEl.hidden = false; errEl.textContent = st.error; }
+      else { errEl.hidden = true; errEl.textContent = ''; }
+      var en = st && st.energy ? st.energy : {};
+      card.querySelector('[data-f="power"]').textContent = fmt(en.power_w, 'W', 1);
+      card.querySelector('[data-f="voltage"]').textContent = fmt(en.voltage_v, 'V', 1);
+      card.querySelector('[data-f="current"]').textContent = fmt(en.current_a, 'A', 3);
+      card.querySelector('[data-f="energy"]').textContent = fmt(en.energy_kwh, 'kWh', 3);
+      card.querySelector('.raw pre').textContent = st && st.dps ? JSON.stringify(st.dps, null, 1) : '(brak danych)';
+      var ui = getUi(id);
+      if (ui.open && ui.history && ui.drawnAt !== ui.historyAt) drawCharts(id);
+    }
+  }
+
+  var C_GRID = '#2b3a5c';
+  var C_AXIS = '#94a3b8';
+
+  function prepCanvas(c, h) {
+    if (!c) return null;
+    var dpr = window.devicePixelRatio || 1;
+    var w = Math.max(220, Math.floor(c.clientWidth || (c.parentNode && c.parentNode.clientWidth - 2) || 600));
+    c.width = Math.round(w * dpr);
+    c.height = Math.round(h * dpr);
+    c.style.height = h + 'px';
+    var ctx = c.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    return { ctx: ctx, w: w, h: h };
+  }
+
+  function drawLine(canvas, samples, idx, color, unit, digits, tStart, tEnd) {
+    if (!canvas) return;
+    var d = prepCanvas(canvas, 124);
+    if (!d) return;
+    var ctx = d.ctx, w = d.w, h = d.h;
+    var padL = 58, padR = 62, padT = 8, padB = 18;
+    var pts = [];
+    (samples || []).forEach(function (s) {
+      var v = s[idx];
+      if (typeof v === 'number' && isFinite(v)) pts.push([s[0], v]);
+    });
+    ctx.strokeStyle = C_GRID;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(padL, padT, w - padL - padR, h - padT - padB);
+    ctx.font = '11px sans-serif';
+    if (!pts.length) {
+      ctx.fillStyle = C_AXIS;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('brak danych', padL + 8, padT + 16);
+      return;
+    }
+    var tmin = tStart, tmax = tEnd;
+    if (typeof tmin !== 'number' || typeof tmax !== 'number' || tmax <= tmin) {
+      tmin = pts[0][0];
+      tmax = pts[pts.length - 1][0];
+      if (tmax <= tmin) tmax = tmin + 1;
+    }
+    var vmin = pts[0][1], vmax = pts[0][1];
+    for (var i = 1; i < pts.length; i++) {
+      if (pts[i][1] < vmin) vmin = pts[i][1];
+      if (pts[i][1] > vmax) vmax = pts[i][1];
+    }
+    if (vmax - vmin < 1e-9) {
+      var add = Math.abs(vmax) * 0.05 || 1;
+      vmax += add; vmin -= add;
+    } else {
+      var pad = (vmax - vmin) * 0.08;
+      vmax += pad; vmin -= pad;
+    }
+    function X(t) { return padL + (t - tmin) / (tmax - tmin) * (w - padL - padR); }
+    function Y(v) { return padT + (1 - (v - vmin) / (vmax - vmin)) * (h - padT - padB); }
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    for (var g = 0; g <= 2; g++) {
+      var val = vmin + (vmax - vmin) * (g / 2);
+      var gy = Y(val);
+      if (g === 1) {
+        ctx.strokeStyle = C_GRID;
+        ctx.beginPath(); ctx.moveTo(padL, gy); ctx.lineTo(w - padR, gy); ctx.stroke();
+      }
+      ctx.fillStyle = C_AXIS;
+      ctx.fillText(val.toFixed(digits) + ' ' + unit, padL - 4, gy);
+    }
+    var multiDay = (tmax - tmin) > 86400;
+    ctx.textBaseline = 'top';
+    function tl(ts) {
+      var dt = new Date(ts * 1000);
+      var s = pad2(dt.getHours()) + ':' + pad2(dt.getMinutes());
+      if (multiDay) s = pad2(dt.getDate()) + '.' + pad2(dt.getMonth() + 1) + ' ' + s;
+      return s;
+    }
+    ctx.fillStyle = C_AXIS;
+    ctx.textAlign = 'left';
+    ctx.fillText(tl(tmin), padL, h - padB + 4);
+    ctx.textAlign = 'right';
+    ctx.fillText(tl(tmax), w - padR, h - padB + 4);
+    ctx.textAlign = 'center';
+    ctx.fillText(tl((tmin + tmax) / 2), (padL + w - padR) / 2, h - padB + 4);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.6;
+    if (pts.length > 1) {
+      ctx.beginPath();
+      for (var p = 0; p < pts.length; p++) {
+        var px = X(pts[p][0]), py = Y(pts[p][1]);
+        if (p === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(X(pts[0][0]), Y(pts[0][1]));
+      for (var p2 = 1; p2 < pts.length; p2++) ctx.lineTo(X(pts[p2][0]), Y(pts[p2][1]));
+      ctx.lineTo(X(pts[pts.length - 1][0]), h - padB);
+      ctx.lineTo(X(pts[0][0]), h - padB);
+      ctx.closePath();
+      ctx.globalAlpha = 0.12;
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+    var last = pts[pts.length - 1];
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(X(last[0]), Y(last[1]), 2.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.font = '11px sans-serif';
+    ctx.fillText(last[1].toFixed(digits) + ' ' + unit, w - padR + 4, Y(last[1]));
+  }
+
+  function drawHourly(canvas, hourly, hstart, infoEl) {
+    if (!canvas) return;
+    var d = prepCanvas(canvas, 96);
+    if (!d) return;
+    var ctx = d.ctx, w = d.w, h = d.h;
+    var padL = 8, padR = 8, padT = 8, padB = 18;
+    var n = hourly.length || 24;
+    var innerW = w - padL - padR, innerH = h - padT - padB;
+    var bw = innerW / n;
+    var totalOn = 0;
+    for (var i = 0; i < hourly.length; i++) {
+      var hb = hourly[i];
+      var secs = hb[1] || 0;
+      totalOn += secs;
+      var frac = Math.max(0, Math.min(1, secs / 3600));
+      var x = padL + i * bw;
+      ctx.fillStyle = 'rgba(100,116,139,.28)';
+      ctx.fillRect(x + 0.5, padT, Math.max(1, bw - 1), innerH);
+      if (frac > 0) {
+        var bh = innerH * frac;
+        ctx.fillStyle = '#22c55e';
+        ctx.fillRect(x + 0.5, padT + innerH - bh, Math.max(1, bw - 1), bh);
+      }
+    }
+    ctx.fillStyle = C_AXIS;
+    ctx.font = '10px sans-serif';
+    ctx.textBaseline = 'top';
+    for (var k = 0; k < n; k += 3) {
+      var ts = hourly[k] ? hourly[k][0] : (hstart + k * 3600);
+      var dt = new Date(ts * 1000);
+      var label = pad2(dt.getHours()) + ':00';
+      var xx = padL + k * bw + bw / 2;
+      if (k === 0) { ctx.textAlign = 'left'; xx = padL; } else ctx.textAlign = 'center';
+      ctx.fillText(label, xx, h - padB + 4);
+    }
+    var summary = 'łącznie włączony: ' + Math.floor(totalOn / 3600) + ' h ' + Math.round((totalOn % 3600) / 60) + ' min';
+    if (infoEl) infoEl.textContent = summary;
+    canvas.onmousemove = function (e) {
+      if (!infoEl) return;
+      var rect = canvas.getBoundingClientRect();
+      var mx = e.clientX - rect.left;
+      var idx = Math.floor((mx - padL) / bw);
+      if (idx < 0 || idx >= hourly.length) return;
+      var hb2 = hourly[idx];
+      var onMin = Math.round((hb2[1] || 0) / 60);
+      var a = new Date(hb2[0] * 1000);
+      var b = new Date((hb2[0] + 3600) * 1000);
+      var offMin = 60 - onMin;
+      infoEl.textContent = pad2(a.getHours()) + ':00–' + pad2(b.getHours()) + ':00 · włączony ' +
+        Math.floor(onMin / 60) + ' h ' + (onMin % 60) + ' min, wyłączony ' +
+        Math.floor(offMin / 60) + ' h ' + (offMin % 60) + ' min';
+    };
+    canvas.onmouseleave = function () { if (infoEl) infoEl.textContent = summary; };
+  }
+
+  function drawCharts(id) {
+    var card = findCard(id);
+    if (!card) return;
+    var ui = getUi(id);
+    var hist = ui.history;
+    if (!hist) return;
+    var det = card.querySelector('details.more');
+    if (!det || !det.open) return;
+    ui.drawnAt = ui.historyAt;
+    var series = hist.samples || [];
+    var tEnd = hist.now || (series.length ? series[series.length - 1][0] : 0);
+    var tStart = (typeof hist.start === 'number') ? hist.start : (tEnd - (hist.hours || 24) * 3600);
+    drawLine(card.querySelector('canvas[data-metric="power"]'), series, 2, '#2dd4bf', 'W', 1, tStart, tEnd);
+    drawLine(card.querySelector('canvas[data-metric="voltage"]'), series, 3, '#fbbf24', 'V', 1, tStart, tEnd);
+    drawLine(card.querySelector('canvas[data-metric="current"]'), series, 4, '#a78bfa', 'A', 3, tStart, tEnd);
+    drawLine(card.querySelector('canvas[data-metric="energy"]'), series, 5, '#f472b6', 'kWh', 3, tStart, tEnd);
+    drawHourly(card.querySelector('canvas.hourly'), hist.hourly || [], hist.hourly_start, card.querySelector('.chartinfo'));
+    if (ui.error) {
+      var info = card.querySelector('.chartinfo');
+      if (info) info.textContent = 'Błąd: ' + ui.error;
+    }
+  }
+
+  function loadHistory(id) {
+    var ui = getUi(id);
+    return api('/api/devices/' + encodeURIComponent(id) + '/history?hours=' + ui.hours)
+      .then(function (j) {
+        ui.history = j;
+        ui.historyAt = Date.now();
+        ui.error = null;
+        drawCharts(id);
+      })
+      .catch(function (e) {
+        ui.error = e.message;
+        var card = findCard(id);
+        if (card) {
+          var info = card.querySelector('.chartinfo');
+          if (info) info.textContent = 'Błąd: ' + e.message;
+        }
+      });
+  }
+
+  function renderAdminTable() {
+    var tb = $('tblBody');
+    if (!config.length) {
+      tb.innerHTML = '<tr><td colspan="6" class="muted">Brak zapisanych urządzeń.</td></tr>';
+      return;
+    }
+    var html = '';
+    config.forEach(function (dev) {
+      html += '<tr>' +
+        '<td>' + esc(dev.name) + '</td>' +
+        '<td class="mono">' + esc(dev.id) + '</td>' +
+        '<td class="mono">' + esc(dev.ip) + '</td>' +
+        '<td>' + esc(dev.version) + '</td>' +
+        '<td>' + esc(dev.dp) + '</td>' +
+        '<td style="white-space:nowrap">' +
+          '<button class="act" data-edit="' + esc(dev.id) + '" type="button">Wczytaj</button> ' +
+          '<button class="act danger" data-del="' + esc(dev.id) + '" type="button">Usuń</button>' +
+        '</td></tr>';
+    });
+    tb.innerHTML = html;
+    var edits = tb.querySelectorAll('button[data-edit]');
+    for (var i = 0; i < edits.length; i++) {
+      edits[i].addEventListener('click', function () {
+        var id = this.getAttribute('data-edit');
+        for (var j = 0; j < config.length; j++) {
+          if (config[j].id === id) {
+            fillForm(config[j]);
+            break;
+          }
+        }
+        $('fKey').focus();
+      });
+    }
+    var dels = tb.querySelectorAll('button[data-del]');
+    for (var d = 0; d < dels.length; d++) {
+      dels[d].addEventListener('click', function () {
+        var id = this.getAttribute('data-del');
+        if (!confirm('Usunąć urządzenie ' + id + ' ?')) return;
+        api('/api/devices/' + encodeURIComponent(id), { method: 'DELETE' })
+          .then(function () { return loadConfig(); })
+          .then(function () { return loadStatus(); })
+          .catch(function (e) { alert('Błąd: ' + e.message); });
+      });
+    }
+  }
+
+  function fillForm(dev) {
+    $('fId').value = dev.id || '';
+    $('fName').value = dev.name || '';
+    $('fIp').value = dev.ip || '';
+    $('fKey').value = dev.key || '';
+    $('fVersion').value = (dev.version === '3.4' || dev.version === '3.5') ? dev.version : '3.3';
+    $('fDp').value = dev.dp || '1';
+  }
+
+  function clearForm() {
+    fillForm({ id: '', name: '', ip: '', key: '', version: '3.3', dp: '1' });
+    showMsg($('saveInfo'), '', true);
+  }
+
+  function loadConfig() {
+    return api('/api/devices').then(function (j) {
+      config = j.devices || [];
+      renderAdminTable();
+      renderDevices();
+    });
+  }
+
+  function loadStatus() {
+    if (busyStatus) return Promise.resolve();
+    busyStatus = true;
+    return api('/api/status').then(function (j) {
+      var m = {};
+      (j.devices || []).forEach(function (s) { m[s.id] = s; });
+      statusMap = m;
+      updateCards();
+    }).catch(function () {
+      updateCards();
+    }).then(function () { busyStatus = false; });
+  }
+
+  function saveDevice() {
+    var body = {
+      id: $('fId').value.trim(),
+      name: $('fName').value.trim(),
+      ip: $('fIp').value.trim(),
+      key: $('fKey').value.trim(),
+      version: $('fVersion').value,
+      dp: $('fDp').value.trim() || '1'
+    };
+    api('/api/devices', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      .then(function (j) {
+        showMsg($('saveInfo'), j.updated ? 'Zaktualizowano urządzenie.' : 'Dodano urządzenie.', true);
+        return loadConfig();
+      })
+      .then(function () { return loadStatus(); })
+      .catch(function (e) { showMsg($('saveInfo'), e.message, false); });
+  }
+
+  function importDevices(text) {
+    if (typeof text !== 'string') text = $('fImport').value;
+    api('/api/devices/import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: text }) })
+      .then(function (j) {
+        showMsg($('importInfo'), 'Zaimportowano: dodane ' + j.added + ', zaktualizowane ' + j.updated + '.', true);
+        $('fImport').value = '';
+        $('fFile').value = '';
+        $('fileName').textContent = '';
+        return loadConfig();
+      })
+      .then(function () { return loadStatus(); })
+      .catch(function (e) { showMsg($('importInfo'), e.message, false); });
+  }
+
+  $('fFile').addEventListener('change', function () {
+    var file = this.files && this.files[0];
+    if (!file) return;
+    $('fileName').textContent = file.name + ' (' + file.size + ' B)';
+    showMsg($('importInfo'), 'Wczytuję plik…', true);
+    var reader = new FileReader();
+    reader.onload = function () {
+      var text = String(reader.result || '');
+      $('fImport').value = text;
+      importDevices(text);
+    };
+    reader.onerror = function () { showMsg($('importInfo'), 'Nie udało się odczytać pliku.', false); };
+    reader.readAsText(file);
+  });
+
+  function discover() {
+    var btn = $('btnDiscover');
+    btn.disabled = true;
+    $('scanInfo').textContent = 'Skanuję sieć (nasłuch UDP 6666/6667/7000 + TCP 6668)…';
+    $('scanResults').innerHTML = '';
+    api('/api/discover?seconds=5')
+      .then(function (j) {
+        var list = j.devices || [];
+        $('scanInfo').textContent = list.length ? ('Znaleziono: ' + list.length) : 'Nie znaleziono urządzeń w sieci.';
+        if (!list.length) return;
+        var html = '<div class="card"><h2>Wyniki wyszukiwania</h2><table><thead><tr><th>IP</th><th>Device ID</th><th>Wersja</th><th>Produkt</th><th>MAC</th><th>Stan</th><th></th></tr></thead><tbody>';
+        list.forEach(function (r, idx) {
+          var hasGw = !!r.gw_id;
+          html += '<tr>' +
+            '<td class="mono">' + esc(r.ip) + '</td>' +
+            '<td class="mono">' + (hasGw ? esc(r.gw_id) : '<span class="muted">(brak rozgłoszenia)</span>') + '</td>' +
+            '<td>' + esc(r.version || '') + '</td>' +
+            '<td class="mono">' + esc(r.product_key || '') + '</td>' +
+            '<td class="mono">' + esc(r.mac || '') + '</td>' +
+            '<td>' + (r.configured ? '<span class="badge on">SKONFIGUROWANE</span>' : '<span class="badge">NOWE</span>') + '</td>' +
+            '<td><button class="act" type="button" data-add="' + idx + '">Dodaj / edytuj</button></td>' +
+            '</tr>';
+        });
+        html += '</tbody></table></div>';
+        $('scanResults').innerHTML = html;
+        var btns = $('scanResults').querySelectorAll('button[data-add]');
+        for (var i = 0; i < btns.length; i++) {
+          btns[i].addEventListener('click', function () {
+            var r = list[Number(this.getAttribute('data-add'))];
+            var existing = null;
+            for (var k = 0; k < config.length; k++) {
+              if (r.gw_id && config[k].id === r.gw_id) { existing = config[k]; break; }
+            }
+            fillForm(existing || {
+              id: r.gw_id || '',
+              name: r.name || '',
+              ip: r.ip || '',
+              key: '',
+              version: (r.version === '3.4' || r.version === '3.5') ? r.version : '3.3',
+              dp: '1'
+            });
+            setTab('admin');
+            showMsg($('saveInfo'), 'Uzupełnij local key i kliknij Zapisz.', true);
+            ($('fKey').value ? $('fName') : $('fKey')).focus();
+          });
+        }
+      })
+      .catch(function (e) {
+        $('scanInfo').textContent = 'Błąd skanowania: ' + e.message;
+      })
+      .then(function () { btn.disabled = false; });
+  }
+
+  $('tabDevices').addEventListener('click', function () { setTab('devices'); });
+  $('tabAdmin').addEventListener('click', function () { setTab('admin'); });
+  $('btnRefresh').addEventListener('click', function () { loadStatus(); });
+  $('btnDiscover').addEventListener('click', discover);
+  $('btnSave').addEventListener('click', saveDevice);
+  $('btnClear').addEventListener('click', clearForm);
+  $('btnImport').addEventListener('click', function () { importDevices(); });
+
+  var resizeTimer = null;
+  window.addEventListener('resize', function () {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(function () {
+      config.forEach(function (dev) {
+        var ui = getUi(dev.id);
+        if (ui.open && ui.history) drawCharts(dev.id);
+      });
+    }, 200);
+  });
+
+  loadConfig().then(function () {
+    loadStatus();
+    timer = setInterval(function () {
+      if (!document.hidden) loadStatus();
+    }, 5000);
+    setInterval(function () {
+      if (document.hidden) return;
+      config.forEach(function (dev) {
+        var ui = getUi(dev.id);
+        if (ui.open) loadHistory(dev.id);
+      });
+    }, 30000);
+    $('autoInfo').textContent = 'auto-odświeżanie co 5 s';
+  }).catch(function (e) {
+    $('devices').innerHTML = '<div class="empty">Błąd połączenia z serwerem: ' + esc(e.message) + '</div>';
+  });
+})();
+</script>
+</body>
+</html>

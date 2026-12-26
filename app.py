@@ -1,0 +1,660 @@
+#!/usr/bin/env python3
+import json
+import math
+import os
+import socketserver
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+try:
+    from urllib.parse import unquote
+except ImportError:
+    from urllib import unquote
+
+import tuya_proto
+from tuya_proto import TuyaClient, TuyaError, energy_from_dps
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+WEB_DIR = os.path.join(BASE_DIR, "web")
+DATA_DIR = os.environ.get("TUYA_DATA_DIR", os.path.join(BASE_DIR, "data"))
+DEVICES_FILE = os.path.join(DATA_DIR, "devices.json")
+HISTORY_DIR = os.path.join(DATA_DIR, "history")
+OFFSETS_FILE = os.path.join(DATA_DIR, "energy_offsets.json")
+HISTORY_LOCK = threading.Lock()
+DATA_LOCK = threading.Lock()
+DEVICE_LOCKS = {}
+DEVICE_LOCKS_LOCK = threading.Lock()
+MAX_BODY = 1024 * 256
+try:
+    SAMPLE_SECONDS = int(float(os.environ.get("TUYA_SAMPLE_SECONDS", "30")))
+except Exception:
+    SAMPLE_SECONDS = 30
+if SAMPLE_SECONDS < 5:
+    SAMPLE_SECONDS = 5
+try:
+    HISTORY_DAYS = float(os.environ.get("TUYA_HISTORY_DAYS", "7"))
+except Exception:
+    HISTORY_DAYS = 7.0
+if HISTORY_DAYS < 1:
+    HISTORY_DAYS = 1.0
+
+
+def get_lock(device_id):
+    with DEVICE_LOCKS_LOCK:
+        if device_id not in DEVICE_LOCKS:
+            DEVICE_LOCKS[device_id] = threading.Lock()
+        return DEVICE_LOCKS[device_id]
+
+
+def load_devices():
+    if not os.path.exists(DEVICES_FILE):
+        return []
+    try:
+        with open(DEVICES_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, list) else []
+    except Exception:
+        return []
+
+
+def save_devices(devices):
+    if not os.path.isdir(DATA_DIR):
+        os.makedirs(DATA_DIR)
+    tmp = DEVICES_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(devices, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, DEVICES_FILE)
+
+
+def load_offsets():
+    try:
+        with open(OFFSETS_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def save_offsets(data):
+    if not os.path.isdir(DATA_DIR):
+        os.makedirs(DATA_DIR)
+    tmp = OFFSETS_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, OFFSETS_FILE)
+
+
+def get_offset(dev_id):
+    rec = load_offsets().get(dev_id)
+    if isinstance(rec, dict):
+        try:
+            return float(rec.get("offset_wh") or 0)
+        except Exception:
+            return 0.0
+    return 0.0
+
+
+def history_path(dev_id):
+    safe = "".join(c if (c.isalnum() or c in "-_") else "_" for c in dev_id)
+    return os.path.join(HISTORY_DIR, safe + ".json")
+
+
+def load_history(dev_id):
+    try:
+        with open(history_path(dev_id), "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if isinstance(data, dict) and isinstance(data.get("samples"), list):
+            return data
+    except Exception:
+        pass
+    return {"samples": []}
+
+
+def save_history(dev_id, data):
+    if not os.path.isdir(HISTORY_DIR):
+        os.makedirs(HISTORY_DIR)
+    tmp = history_path(dev_id) + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
+    os.replace(tmp, history_path(dev_id))
+
+
+def raw_energy_wh(dps):
+    if not isinstance(dps, dict):
+        return None
+    if any(k in dps for k in ("21", "22", "23")):
+        v = dps.get("20")
+    else:
+        v = dps.get("17")
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return None
+    return int(round(v))
+
+
+def record_sample(dev_id, st):
+    dps = st.get("dps")
+    if not st.get("online") or not isinstance(dps, dict):
+        return
+    en = st.get("energy") or {}
+    ts = int(time.time())
+    sample = [ts, 1 if st.get("on") else 0,
+              en.get("power_w"), en.get("voltage_v"), en.get("current_a"),
+              raw_energy_wh(dps)]
+    with HISTORY_LOCK:
+        hist = load_history(dev_id)
+        samples = hist.get("samples") or []
+        if samples and isinstance(samples[-1], list) and samples[-1][0] == ts:
+            samples[-1] = sample
+        else:
+            samples.append(sample)
+        cutoff = ts - int(HISTORY_DAYS * 86400)
+        if samples and samples[0][0] < cutoff:
+            samples = [s for s in samples if s[0] >= cutoff]
+        hist["samples"] = samples
+        save_history(dev_id, hist)
+
+
+def history_payload(dev_id, hours):
+    now = int(time.time())
+    try:
+        hours = float(hours)
+    except Exception:
+        hours = 24.0
+    hours = max(1.0, min(24.0 * HISTORY_DAYS, hours))
+    start = now - int(hours * 3600)
+    with HISTORY_LOCK:
+        hist = load_history(dev_id)
+        raw = list(hist.get("samples") or [])
+    offset = get_offset(dev_id)
+    filtered = [s for s in raw if isinstance(s, list) and len(s) >= 6 and s[0] >= start]
+
+    def kwh_of(s):
+        wh = s[5]
+        if isinstance(wh, bool) or not isinstance(wh, (int, float)):
+            return None
+        return round(max(0.0, (wh - offset) / 1000.0), 3)
+
+    hstart = (now // 3600 - 23) * 3600
+    buckets = [[hstart + i * 3600, 0.0] for i in range(24)]
+    for i in range(len(raw) - 1):
+        s0 = raw[i]
+        s1 = raw[i + 1]
+        if not (isinstance(s0, list) and isinstance(s1, list) and len(s0) >= 6 and len(s1) >= 6):
+            continue
+        if not s0[1]:
+            continue
+        t0 = s0[0]
+        t1 = min(s1[0], now)
+        if t1 <= t0 or t1 <= hstart:
+            continue
+        a = max(t0, hstart)
+        while a < t1:
+            idx = int((a - hstart) // 3600)
+            if idx < 0:
+                idx = 0
+            if idx > 23:
+                break
+            b = min(t1, hstart + (idx + 1) * 3600)
+            buckets[idx][1] += (b - a)
+            a = b
+    if raw and isinstance(raw[-1], list) and len(raw[-1]) >= 6 and raw[-1][1]:
+        a = max(raw[-1][0], hstart)
+        t1 = now
+        while a < t1:
+            idx = int((a - hstart) // 3600)
+            if idx < 0:
+                idx = 0
+            if idx > 23:
+                break
+            b = min(t1, hstart + (idx + 1) * 3600)
+            buckets[idx][1] += (b - a)
+            a = b
+    hourly = [[b[0], int(min(3600, round(b[1])))] for b in buckets]
+
+    def avg(chunk, idx):
+        vals = [c[idx] for c in chunk if isinstance(c[idx], (int, float)) and not isinstance(c[idx], bool)]
+        return round(sum(vals) / float(len(vals)), 3) if vals else None
+
+    points = []
+    max_points = 600
+    if len(filtered) <= max_points:
+        for s in filtered:
+            points.append([s[0], s[1], s[2], s[3], s[4], kwh_of(s)])
+    else:
+        step = int(math.ceil(len(filtered) / float(max_points)))
+        for i in range(0, len(filtered), step):
+            chunk = filtered[i:i + step]
+            a_on = avg(chunk, 1)
+            points.append([chunk[len(chunk) // 2][0], 1 if (a_on is not None and a_on >= 0.5) else 0,
+                           avg(chunk, 2), avg(chunk, 3), avg(chunk, 4), kwh_of(chunk[-1])])
+    last_raw = None
+    for s in reversed(raw):
+        if isinstance(s, list) and len(s) >= 6 and isinstance(s[5], (int, float)) and not isinstance(s[5], bool):
+            last_raw = s[5]
+            break
+    return {
+        "ok": True, "id": dev_id, "now": now, "start": start, "hours": hours,
+        "samples": points, "hourly": hourly, "hourly_start": hstart,
+        "energy": {"offset_wh": offset, "raw_wh": last_raw},
+        "sample_seconds": SAMPLE_SECONDS,
+    }
+
+
+def recorder_loop():
+    while True:
+        started = time.time()
+        try:
+            for dev in load_devices():
+                try:
+                    st = query_device(dev)
+                    if st.get("online"):
+                        record_sample(dev["id"], st)
+                except Exception:
+                    pass
+        except Exception:
+            pass
+        elapsed = time.time() - started
+        wait = SAMPLE_SECONDS - elapsed
+        if wait < 2.0:
+            wait = 2.0
+        time.sleep(wait)
+
+
+def normalize_device(raw):
+    if not isinstance(raw, dict):
+        raise ValueError("urzedzenie musi byc obiektem JSON")
+    d = {}
+    d["id"] = str(raw.get("device_id") or raw.get("id") or raw.get("gwId") or "").strip()
+    d["key"] = str(raw.get("key") or raw.get("local_key") or "").strip()
+    d["ip"] = str(raw.get("ip") or raw.get("address") or "").strip()
+    version = str(raw.get("version") or "3.3").strip()
+    try:
+        version = "%.1f" % float(version)
+    except Exception:
+        version = "3.3"
+    if version not in ("3.3", "3.4", "3.5"):
+        raise ValueError("wersja protokolu musi byc 3.3, 3.4 lub 3.5 (jest %s)" % version)
+    d["version"] = version
+    d["dp"] = str(raw.get("dp") or "1").strip() or "1"
+    d["name"] = str(raw.get("name") or "").strip() or d["id"][:10]
+    if not d["id"]:
+        raise ValueError("brak device id")
+    if not d["key"]:
+        raise ValueError("brak local key")
+    if not d["ip"]:
+        raise ValueError("brak adresu ip")
+    return d
+
+
+def parse_import(text):
+    data = json.loads(text)
+    if isinstance(data, dict):
+        if isinstance(data.get("devices"), list):
+            data = data["devices"]
+        elif data.get("id") or data.get("gwId") or data.get("device_id"):
+            data = [data]
+        elif "result" in data and isinstance(data["result"], list):
+            data = data["result"]
+        else:
+            data = []
+    if not isinstance(data, list):
+        raise ValueError("zly format JSON (oczekuje listy urzadzen)")
+    out = []
+    for item in data:
+        if not isinstance(item, dict):
+            continue
+        if not (item.get("key") or item.get("local_key")):
+            continue
+        out.append(normalize_device(item))
+    if not out:
+        raise ValueError("nie znaleziono urzadzen z kluczem (key / local_key)")
+    return out
+
+
+def query_device(dev):
+    base = {
+        "id": dev["id"], "name": dev["name"], "ip": dev["ip"],
+        "version": dev["version"], "dp": dev["dp"],
+        "online": False, "on": None, "dps": None, "energy": None, "error": None,
+    }
+    try:
+        version = float(dev["version"])
+    except Exception:
+        version = 3.3
+    try:
+        with get_lock(dev["id"]):
+            st = TuyaClient(dev["id"], dev["ip"], dev["key"], version).status()
+        dps = st.get("dps") if isinstance(st, dict) else None
+        if not isinstance(dps, dict):
+            raise TuyaError("brak dps w odpowiedzi urzadzenia")
+        base["online"] = True
+        base["on"] = bool(dps.get(dev["dp"]))
+        base["dps"] = dps
+        en = energy_from_dps(dps)
+        offset = get_offset(dev["id"])
+        raw_wh = raw_energy_wh(dps)
+        if offset > 0:
+            en["energy_kwh"] = round(max(0.0, (raw_wh - offset) / 1000.0), 3) if raw_wh is not None else None
+        base["energy"] = en
+    except Exception as e:
+        base["error"] = str(e)
+    return base
+
+
+def status_all(devices):
+    if not devices:
+        return []
+    if len(devices) == 1:
+        return [query_device(devices[0])]
+    workers = min(8, len(devices))
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        return list(ex.map(query_device, devices))
+
+
+def control_device(dev, action, value):
+    version = float(dev["version"])
+    dp = dev["dp"]
+    if action == "toggle":
+        with get_lock(dev["id"]):
+            client = TuyaClient(dev["id"], dev["ip"], dev["key"], version)
+            st = client.status()
+            dps = st.get("dps") if isinstance(st, dict) else None
+            if not isinstance(dps, dict):
+                raise TuyaError("brak dps w odpowiedzi urzadzenia")
+            value = not bool(dps.get(dp))
+            res = client.set_dp(dp, value)
+    else:
+        with get_lock(dev["id"]):
+            res = TuyaClient(dev["id"], dev["ip"], dev["key"], version).set_dp(dp, value)
+    out = {"id": dev["id"], "action": action, "on": value}
+    if isinstance(res, dict):
+        dps = res.get("dps")
+        if isinstance(dps, dict):
+            out["dps"] = dps
+            if dp in dps:
+                out["on"] = bool(dps.get(dp))
+    return out
+
+
+def discover_with_config(seconds, sweep):
+    found = tuya_proto.discover(seconds=seconds, sweep=sweep)
+    known = {}
+    for d in load_devices():
+        known[d["id"]] = d
+    for rec in found:
+        gw = rec.get("gw_id")
+        rec["configured"] = bool(gw and gw in known)
+    found.sort(key=lambda r: (r.get("gw_id") is None, r["ip"]))
+    return found
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "TUYA-RPI/1.0"
+
+    def log_message(self, fmt, *args):
+        pass
+
+    def _cors(self):
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+
+    def _json(self, code, payload):
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self._cors()
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _html(self, path):
+        try:
+            with open(path, "rb") as f:
+                body = f.read()
+        except Exception:
+            self._json(404, {"ok": False, "error": "brak pliku %s" % os.path.basename(path)})
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self._cors()
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _read_json(self):
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except Exception:
+            length = 0
+        if length < 0 or length > MAX_BODY:
+            raise ValueError("zbyt duze zadanie")
+        raw = self.rfile.read(length) if length else b"{}"
+        try:
+            data = json.loads(raw.decode("utf-8"))
+        except Exception:
+            raise ValueError("niepoprawny JSON w ciele zadania")
+        if not isinstance(data, dict):
+            raise ValueError("oczekuje obiektu JSON")
+        return data
+
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self._cors()
+        self.end_headers()
+
+    def do_GET(self):
+        path = self.path.split("?")[0]
+        query = {}
+        if "?" in self.path:
+            for part in self.path.split("?", 1)[1].split("&"):
+                if "=" in part:
+                    k, v = part.split("=", 1)
+                    query[unquote(k)] = unquote(v)
+        if path in ("/", "/index.html"):
+            self._html(os.path.join(WEB_DIR, "index.html"))
+            return
+        if path == "/api/health":
+            self._json(200, {"ok": True, "devices": len(load_devices()), "data_file": DEVICES_FILE})
+            return
+        if path == "/api/devices":
+            self._json(200, {"ok": True, "devices": load_devices()})
+            return
+        if path == "/api/status":
+            devices = load_devices()
+            self._json(200, {"ok": True, "devices": status_all(devices)})
+            return
+        if path == "/api/discover":
+            try:
+                seconds = float(query.get("seconds", "5"))
+            except Exception:
+                seconds = 5.0
+            if seconds < 1:
+                seconds = 1.0
+            if seconds > 30:
+                seconds = 30.0
+            sweep = query.get("sweep", "1") != "0"
+            try:
+                found = discover_with_config(seconds, sweep)
+            except Exception as e:
+                self._json(500, {"ok": False, "error": "%s: %s" % (type(e).__name__, e)})
+                return
+            self._json(200, {"ok": True, "devices": found})
+            return
+        if path.startswith("/api/devices/"):
+            rest = unquote(path[len("/api/devices/"):].strip("/"))
+            parts = rest.split("/")
+            if len(parts) == 2 and parts[1] == "history":
+                dev_id = parts[0]
+                with DATA_LOCK:
+                    known = any(d["id"] == dev_id for d in load_devices())
+                if not known:
+                    self._json(404, {"ok": False, "error": "nie ma takiego urzadzenia"})
+                    return
+                self._json(200, history_payload(dev_id, query.get("hours", "24")))
+                return
+            dev_id = rest
+            with DATA_LOCK:
+                for d in load_devices():
+                    if d["id"] == dev_id:
+                        self._json(200, {"ok": True, "device": d})
+                        return
+            self._json(404, {"ok": False, "error": "nie ma takiego urzadzenia"})
+            return
+        self._json(404, {"ok": False, "error": "nieznany endpoint"})
+
+    def do_POST(self):
+        path = self.path.split("?")[0].rstrip("/")
+        try:
+            data = self._read_json()
+        except ValueError as e:
+            self._json(400, {"ok": False, "error": str(e)})
+            return
+        if path == "/api/devices":
+            try:
+                dev = normalize_device(data)
+            except ValueError as e:
+                self._json(400, {"ok": False, "error": str(e)})
+                return
+            with DATA_LOCK:
+                devices = load_devices()
+                replaced = False
+                for i, d in enumerate(devices):
+                    if d["id"] == dev["id"]:
+                        devices[i] = dev
+                        replaced = True
+                        break
+                if not replaced:
+                    devices.append(dev)
+                save_devices(devices)
+            self._json(200, {"ok": True, "device": dev, "updated": replaced})
+            return
+        if path == "/api/devices/import":
+            text = data.get("text")
+            if not isinstance(text, str) or not text.strip():
+                self._json(400, {"ok": False, "error": "brak tekstu do importu (pole text)"})
+                return
+            try:
+                imported = parse_import(text)
+            except Exception as e:
+                self._json(400, {"ok": False, "error": str(e)})
+                return
+            added = 0
+            updated = 0
+            with DATA_LOCK:
+                devices = load_devices()
+                for dev in imported:
+                    hit = False
+                    for i, d in enumerate(devices):
+                        if d["id"] == dev["id"]:
+                            devices[i] = dev
+                            hit = True
+                            updated += 1
+                            break
+                    if not hit:
+                        devices.append(dev)
+                        added += 1
+                save_devices(devices)
+            self._json(200, {"ok": True, "added": added, "updated": updated, "devices": devices})
+            return
+        if path.startswith("/api/devices/"):
+            rest = path[len("/api/devices/"):].split("/")
+            if len(rest) == 2:
+                dev_id = unquote(rest[0])
+                action = rest[1]
+                if action in ("on", "off", "toggle"):
+                    with DATA_LOCK:
+                        dev = None
+                        for d in load_devices():
+                            if d["id"] == dev_id:
+                                dev = d
+                                break
+                    if not dev:
+                        self._json(404, {"ok": False, "error": "nie ma takiego urzadzenia"})
+                        return
+                    try:
+                        value = action == "on"
+                        out = control_device(dev, action, value)
+                        try:
+                            st2 = query_device(dev)
+                            if st2.get("online"):
+                                record_sample(dev["id"], st2)
+                        except Exception:
+                            pass
+                    except Exception as e:
+                        self._json(502, {"ok": False, "error": str(e)})
+                        return
+                    self._json(200, {"ok": True, "result": out})
+                    return
+                if action == "reset-energy":
+                    with DATA_LOCK:
+                        dev = None
+                        for d in load_devices():
+                            if d["id"] == dev_id:
+                                dev = d
+                                break
+                    if not dev:
+                        self._json(404, {"ok": False, "error": "nie ma takiego urzadzenia"})
+                        return
+                    raw_wh = None
+                    try:
+                        st = query_device(dev)
+                        if st.get("online"):
+                            raw_wh = raw_energy_wh(st.get("dps"))
+                            record_sample(dev_id, st)
+                    except Exception:
+                        pass
+                    if raw_wh is None:
+                        with HISTORY_LOCK:
+                            hist = load_history(dev_id)
+                        for s in reversed(hist.get("samples") or []):
+                            if isinstance(s, list) and len(s) >= 6 and isinstance(s[5], (int, float)) and not isinstance(s[5], bool):
+                                raw_wh = s[5]
+                                break
+                    if raw_wh is None:
+                        raw_wh = 0
+                    with HISTORY_LOCK:
+                        offsets = load_offsets()
+                        offsets[dev_id] = {"offset_wh": raw_wh, "reset_at": int(time.time())}
+                        save_offsets(offsets)
+                    self._json(200, {"ok": True, "offset_wh": raw_wh, "energy_kwh": 0.0})
+                    return
+        self._json(404, {"ok": False, "error": "nieznany endpoint"})
+
+    def do_DELETE(self):
+        path = self.path.split("?")[0].rstrip("/")
+        if path.startswith("/api/devices/"):
+            dev_id = unquote(path[len("/api/devices/"):])
+            with DATA_LOCK:
+                devices = load_devices()
+                new_devices = [d for d in devices if d["id"] != dev_id]
+                if len(new_devices) == len(devices):
+                    self._json(404, {"ok": False, "error": "nie ma takiego urzadzenia"})
+                    return
+                save_devices(new_devices)
+            self._json(200, {"ok": True, "removed": dev_id})
+            return
+        self._json(404, {"ok": False, "error": "nieznany endpoint"})
+
+
+class ThreadedHTTPServer(socketserver.ThreadingMixIn, HTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
+def main():
+    host = os.environ.get("TUYA_PANEL_HOST", "0.0.0.0")
+    port = int(os.environ.get("TUYA_PANEL_PORT", "8090"))
+    print("TUYA-RPI na http://%s:%d (dane: %s)" % (host, port, DEVICES_FILE))
+    t = threading.Thread(target=recorder_loop)
+    t.daemon = True
+    t.start()
+    ThreadedHTTPServer((host, port), Handler).serve_forever()
+
+
+if __name__ == "__main__":
+    main()
