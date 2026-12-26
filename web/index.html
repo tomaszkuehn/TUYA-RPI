@@ -410,7 +410,7 @@ td .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; word
             '<span class="chartinfo muted"></span>' +
           '</div>' +
           '<div class="chartwrap"><div class="chartlbl">Moc (W)</div><canvas class="chart" data-metric="power"></canvas></div>' +
-          '<div class="chartwrap"><div class="chartlbl">Napięcie (V)</div><canvas class="chart" data-metric="voltage"></canvas></div>' +
+          '<div class="chartwrap"><div class="chartlbl">Napięcie (V) — wartości uśrednione</div><canvas class="chart" data-metric="voltage"></canvas></div>' +
           '<div class="chartwrap"><div class="chartlbl">Prąd (A)</div><canvas class="chart" data-metric="current"></canvas></div>' +
           '<div class="chartwrap"><div class="chartlbl">Energia — zużycie godzinowe (kWh), ostatnie 24 h <span class="energyinfo muted"></span></div><canvas class="chart" data-metric="energy"></canvas></div>' +
           '<div class="chartwrap"><div class="chartlbl">Włączony / wyłączony — ostatnie 24 h ' +
@@ -721,6 +721,25 @@ td .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; word
     canvas.onmouseleave = function () { if (infoEl) infoEl.textContent = summary; };
   }
 
+  function averageSeries(samples, idx, bucketSec, tStart, tEnd) {
+    var buckets = {};
+    (samples || []).forEach(function (s) {
+      var v = s[idx];
+      if (typeof v !== 'number' || !isFinite(v)) return;
+      if (s[0] < tStart || s[0] > tEnd) return;
+      var b = Math.floor((s[0] - tStart) / bucketSec);
+      if (!buckets[b]) buckets[b] = { sum: 0, n: 0 };
+      buckets[b].sum += v;
+      buckets[b].n += 1;
+    });
+    var keys = Object.keys(buckets).map(Number).sort(function (a, b) { return a - b; });
+    return keys.map(function (k) {
+      var t = tStart + k * bucketSec + bucketSec / 2;
+      if (t > tEnd) t = tEnd;
+      return [t, 0, 0, buckets[k].sum / buckets[k].n, 0, null];
+    });
+  }
+
   function drawEnergyBars(canvas, data, hstart, infoEl) {
     if (!canvas) return;
     var d = prepCanvas(canvas, 110);
@@ -819,7 +838,10 @@ td .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; word
     var tEnd = hist.now || (series.length ? series[series.length - 1][0] : 0);
     var tStart = (typeof hist.start === 'number') ? hist.start : (tEnd - (hist.hours || 24) * 3600);
     drawLine(card.querySelector('canvas[data-metric="power"]'), series, 2, '#2dd4bf', 'W', 1, tStart, tEnd);
-    drawLine(card.querySelector('canvas[data-metric="voltage"]'), series, 3, '#fbbf24', 'V', 1, tStart, tEnd);
+    var rangeSec = Math.max(1, tEnd - tStart);
+    var bucketSec = Math.max(300, rangeSec / 60);
+    var vAvg = averageSeries(series, 3, bucketSec, tStart, tEnd);
+    drawLine(card.querySelector('canvas[data-metric="voltage"]'), vAvg.length ? vAvg : series, 3, '#fbbf24', 'V', 1, tStart, tEnd);
     drawLine(card.querySelector('canvas[data-metric="current"]'), series, 4, '#a78bfa', 'A', 3, tStart, tEnd);
     drawHourly(card.querySelector('canvas.hourly'), hist.hourly || [], hist.hourly_start, card.querySelector('.chartinfo'));
     drawEnergyBars(card.querySelector('canvas[data-metric="energy"]'), hist.energy_hourly || [], hist.hourly_start, card.querySelector('.energyinfo'));
