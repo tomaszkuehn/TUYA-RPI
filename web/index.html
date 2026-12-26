@@ -83,8 +83,8 @@ header .version { color: var(--muted); font-size: 12px; }
 .menu-wrap { position: relative; margin-left: auto; }
 button.gear {
   background: transparent;
-  border: 1px solid var(--border);
-  color: var(--muted);
+  border: 1px solid var(--accent);
+  color: var(--accent);
   width: 42px;
   height: 42px;
   border-radius: 10px;
@@ -95,7 +95,7 @@ button.gear {
   align-items: center;
   justify-content: center;
 }
-button.gear:hover, button.gear.open { border-color: var(--accent); color: var(--accent); }
+button.gear:hover, button.gear.open { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
 .dropdown {
   position: absolute;
   right: 0;
@@ -556,8 +556,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     config.forEach(function (dev) {
       var ui = getUi(dev.id);
       html += '<div class="card device" data-id="' + esc(dev.id) + '">' +
-        '<div class="row"><div><div class="name">' + esc(dev.name) + '</div>' +
-        '<div class="sub">' + esc(dev.id) + '</div></div>' +
+        '<div class="row"><div class="name">' + esc(dev.name) + '</div>' +
         '<span class="badge">…</span></div>' +
         '<div class="ctlbar">' +
           '<span class="sumlink" role="button" tabindex="0">' + (ui.open ? 'Szczegóły ▴' : 'Szczegóły ▾') + '</span>' +
