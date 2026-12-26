@@ -165,6 +165,59 @@ button.act:disabled { opacity: 0.5; cursor: wait; }
 .heating-card { max-width: 50%; }
 .heating-card .row { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
 .heating-card .name { font-size: 17px; font-weight: 600; }
+.tile-tools { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.tile-grip, .tile-resize { display: none; }
+#dashboard.dash-list #devices { display: flex; flex-direction: column; gap: 14px; }
+#dashboard.dash-list #devices .device { width: 100%; margin-bottom: 0; }
+#dashboard.dash-list .heating-card { max-width: 100%; }
+#dashboard.dash-free { position: relative; }
+#dashboard.dash-free #devices { display: block; }
+#dashboard.dash-free #devices .empty { display: none; }
+#dashboard.dash-free .card {
+  position: absolute;
+  margin: 0;
+  max-width: none;
+  overflow: auto;
+  box-sizing: border-box;
+}
+#dashboard.dash-free .card .row { touch-action: none; }
+#dashboard.dash-free .card.dragging {
+  z-index: 40;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, .4);
+  user-select: none;
+}
+#dashboard.dash-free .card.expanded {
+  z-index: 30;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, .45);
+  overflow: auto;
+}
+#dashboard.dash-free .tile-grip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: move;
+  user-select: none;
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1;
+  touch-action: none;
+}
+#dashboard.dash-free .tile-resize {
+  display: block;
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  width: 18px;
+  height: 18px;
+  cursor: nwse-resize;
+  touch-action: none;
+  opacity: .65;
+  background:
+    linear-gradient(135deg, transparent 0 42%, var(--muted) 42% 50%, transparent 50% 62%, var(--muted) 62% 70%, transparent 70% 80%, var(--muted) 80% 88%, transparent 88%);
+}
 .badge {
   padding: 3px 10px;
   border-radius: 999px;
@@ -280,6 +333,8 @@ canvas.chart, canvas.hourly {
   border-radius: 8px;
 }
 canvas.hourly { cursor: crosshair; }
+canvas.chart { height: 124px; }
+canvas.hourly { height: 96px; }
 .formgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
 label.field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
 input, select, textarea {
@@ -363,11 +418,14 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
   <section id="viewDevices">
     <div class="toolbar">
       <button id="btnRefresh" class="act primary" type="button">Odśwież stan</button>
+      <button id="btnLayoutMode" class="act" type="button">Widok listy</button>
+      <button id="btnLayoutReset" class="act" type="button">Reset układu</button>
     </div>
+    <div id="dashboard" class="dash-free">
     <div id="heatingCard" class="card heating-card">
       <div class="row">
         <div class="name">Ogrzewanie</div>
-        <span id="heatBadge" class="badge">…</span>
+        <span class="tile-tools"><span id="heatBadge" class="badge">…</span><span class="tile-grip" title="Przeciągnij kafelek">⠿</span></span>
       </div>
       <div class="tiles">
         <div class="tile"><div class="lbl">Temperatura</div><div class="val" id="heatTemp">—</div></div>
@@ -389,8 +447,10 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
           <canvas id="heatBarsChart" class="hourly"></canvas>
         </div>
       </div>
+      <span class="tile-resize" title="Zmień rozmiar"></span>
     </div>
     <div id="devices" class="grid"></div>
+    </div>
   </section>
 
   <section id="viewAdmin" hidden>
@@ -536,6 +596,386 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
   var heatOpen = false;
   var heatData = null;
   var heatKey = '';
+
+  var LAYOUT_KEY = 'tuyaPanelLayout_v1';
+  var layout = { mode: 'free', rects: {} };
+  var visualRects = {};
+  var expandedBase = null;
+  var suppressClick = false;
+
+  function snap10(v) { return Math.round(Number(v) / 10) * 10; }
+  function snapUp10(v) { return Math.ceil(Number(v) / 10) * 10; }
+
+  function loadLayout() {
+    try {
+      var raw = localStorage.getItem(LAYOUT_KEY);
+      if (!raw) return;
+      var j = JSON.parse(raw);
+      if (!j || typeof j !== 'object') return;
+      if (j.mode === 'free' || j.mode === 'list') layout.mode = j.mode;
+      if (j.rects && typeof j.rects === 'object') {
+        var r = {};
+        Object.keys(j.rects).forEach(function (k) {
+          var x = j.rects[k];
+          if (!x || typeof x !== 'object') return;
+          var vals = [x.x, x.y, x.w, x.h];
+          for (var i = 0; i < vals.length; i++) {
+            if (typeof vals[i] !== 'number' || !isFinite(vals[i])) return;
+          }
+          r[k] = {
+            x: Math.max(0, snap10(x.x)),
+            y: Math.max(0, snap10(x.y)),
+            w: Math.max(100, snap10(x.w)),
+            h: Math.max(80, snap10(x.h))
+          };
+        });
+        layout.rects = r;
+      }
+    } catch (e) {}
+  }
+
+  function saveLayout() {
+    try { localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout)); } catch (e) {}
+  }
+
+  function layoutCards() {
+    var out = [];
+    var hc = $('heatingCard');
+    if (hc) out.push({ el: hc, key: 'heat', defH: 320 });
+    var cards = document.querySelectorAll('#devices .device');
+    for (var i = 0; i < cards.length; i++) {
+      out.push({ el: cards[i], key: 'dev:' + cards[i].getAttribute('data-id'), defH: 280 });
+    }
+    return out;
+  }
+
+  function cardLayoutKey(card) {
+    if (!card) return null;
+    if (card.id === 'heatingCard') return 'heat';
+    var id = card.getAttribute('data-id');
+    return id ? 'dev:' + id : null;
+  }
+
+  function rectsOverlap(a, b) {
+    return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+  }
+
+  function defaultRects(cards, W) {
+    var gap = 20;
+    var cols = W >= 880 ? 2 : 1;
+    var colW = Math.max(220, Math.floor((W - gap * (cols - 1)) / cols / 10) * 10);
+    var rects = {};
+    var x = 0, y = 0, rowH = 0, col = 0;
+    cards.forEach(function (c) {
+      if (col >= cols) { col = 0; y += rowH + gap; rowH = 0; }
+      var w = Math.min(colW, W);
+      var h = c.defH || 280;
+      rects[c.key] = { x: snap10(col * (colW + gap)), y: snap10(y), w: snap10(w), h: snap10(h) };
+      rowH = Math.max(rowH, h);
+      col++;
+    });
+    return rects;
+  }
+
+  function computeRects(cards, W) {
+    var defaults = defaultRects(cards, W);
+    var res = {};
+    var placed = [];
+    cards.forEach(function (c) {
+      var src = layout.rects[c.key] || defaults[c.key];
+      var r = { x: src.x, y: src.y, w: src.w, h: src.h };
+      if (r.w > W) r.w = Math.max(100, snap10(W));
+      if (r.w < 100) r.w = 100;
+      if (r.h < 80) r.h = 80;
+      if (r.x + r.w > W) r.x = Math.max(0, snap10(W - r.w));
+      if (r.x < 0) r.x = 0;
+      if (r.y < 0) r.y = 0;
+      var guard = 0;
+      while (guard < 5000) {
+        var hit = false;
+        for (var i = 0; i < placed.length; i++) {
+          if (rectsOverlap(r, placed[i])) { hit = true; break; }
+        }
+        if (!hit) break;
+        r.y = snap10(r.y + 10);
+        guard++;
+      }
+      placed.push(r);
+      res[c.key] = r;
+    });
+    return res;
+  }
+
+  function updateDashHeight() {
+    var maxBottom = 0;
+    layoutCards().forEach(function (c) {
+      var r = visualRects[c.key];
+      if (r && r.y + r.h > maxBottom) maxBottom = r.y + r.h;
+    });
+    var dev = $('devices');
+    if (dev) dev.style.height = maxBottom + 'px';
+  }
+
+  function redrawOpenCharts() {
+    config.forEach(function (dev) {
+      var ui = getUi(dev.id);
+      if (ui.open && ui.history) drawCharts(dev.id);
+    });
+    if (heatOpen) drawHeatingCharts();
+  }
+
+  function updateLayoutModeBtn() {
+    var b = $('btnLayoutMode');
+    if (b) b.textContent = layout.mode === 'free' ? 'Widok listy' : 'Widok kafelków';
+  }
+
+  function applyFreeLayout() {
+    var dash = $('dashboard');
+    if (!dash) return;
+    var cards = layoutCards();
+    if (layout.mode !== 'free') {
+      dash.className = 'dash-list';
+      expandedBase = null;
+      cards.forEach(function (c) {
+        c.el.classList.remove('expanded');
+        c.el.style.left = '';
+        c.el.style.top = '';
+        c.el.style.width = '';
+        c.el.style.height = '';
+      });
+      $('devices').style.height = '';
+      visualRects = {};
+      redrawOpenCharts();
+      return;
+    }
+    dash.className = 'dash-free';
+    expandedBase = null;
+    cards.forEach(function (c) { c.el.classList.remove('expanded'); });
+    var W = Math.max(220, Math.floor(dash.clientWidth || (dash.parentNode ? dash.parentNode.clientWidth : 0) || 600));
+    visualRects = computeRects(cards, W);
+    cards.forEach(function (c) {
+      var r = visualRects[c.key];
+      c.el.style.left = r.x + 'px';
+      c.el.style.top = r.y + 'px';
+      c.el.style.width = r.w + 'px';
+      c.el.style.height = r.h + 'px';
+    });
+    for (var i = 0; i < cards.length; i++) {
+      var c = cards[i];
+      var r = visualRects[c.key];
+      var el = c.el;
+      el.style.width = r.w + 'px';
+      el.style.height = r.h + 'px';
+      if (isCardDetailsOpen(el)) continue;
+      if (el.scrollHeight > el.clientHeight + 1) {
+        var nh = snapUp10(el.scrollHeight + 1);
+        if (nh > r.h) { r.h = nh; el.style.height = r.h + 'px'; }
+      }
+      if (el.scrollWidth > el.clientWidth + 1) {
+        var nw = Math.min(snapUp10(el.scrollWidth + 1), Math.max(100, Math.floor(W / 10) * 10));
+        if (nw > r.w) { r.w = nw; el.style.width = r.w + 'px'; }
+        if (el.scrollHeight > el.clientHeight + 1) {
+          var nh2 = snapUp10(el.scrollHeight + 1);
+          if (nh2 > r.h) { r.h = nh2; el.style.height = r.h + 'px'; }
+        }
+      }
+      var guard = 0;
+      while (guard < 2000) {
+        var hit = false;
+        for (var j = 0; j < cards.length; j++) {
+          if (j === i) continue;
+          var o = visualRects[cards[j].key];
+          if (o && rectsOverlap(r, o)) { hit = true; break; }
+        }
+        if (!hit) break;
+        r.y = snap10(r.y + 10);
+        el.style.top = r.y + 'px';
+        guard++;
+      }
+    }
+    updateDashHeight();
+    expandOpenTile();
+    redrawOpenCharts();
+  }
+
+  function isCardDetailsOpen(card) {
+    if (!card) return false;
+    if (card.id === 'heatingCard') return heatOpen;
+    var id = card.getAttribute('data-id');
+    return id ? !!getUi(id).open : false;
+  }
+
+  function restoreExpandedBase() {
+    if (!expandedBase) return;
+    var key0 = expandedBase.key;
+    var b = expandedBase.rect;
+    var cards = layoutCards();
+    for (var i = 0; i < cards.length; i++) {
+      if (cards[i].key === key0) {
+        var el0 = cards[i].el;
+        el0.classList.remove('expanded');
+        el0.style.left = b.x + 'px';
+        el0.style.top = b.y + 'px';
+        el0.style.width = b.w + 'px';
+        el0.style.height = b.h + 'px';
+        visualRects[key0] = { x: b.x, y: b.y, w: b.w, h: b.h };
+        break;
+      }
+    }
+    expandedBase = null;
+  }
+
+  function expandOpenTile() {
+    if (layout.mode !== 'free') { expandedBase = null; return; }
+    var cards = layoutCards();
+    var open = null;
+    for (var i = 0; i < cards.length; i++) {
+      if (isCardDetailsOpen(cards[i].el)) { open = cards[i]; break; }
+    }
+    if (!open) {
+      if (expandedBase) {
+        restoreExpandedBase();
+        updateDashHeight();
+        redrawOpenCharts();
+      }
+      return;
+    }
+    if (expandedBase && expandedBase.key !== open.key) restoreExpandedBase();
+    var key = open.key;
+    var el = open.el;
+    var base;
+    if (expandedBase && expandedBase.key === key) {
+      base = expandedBase.rect;
+    } else {
+      cards.forEach(function (c) { if (c.key !== key) c.el.classList.remove('expanded'); });
+      var vr = visualRects[key];
+      if (!vr) return;
+      base = { x: vr.x, y: vr.y, w: vr.w, h: vr.h };
+      expandedBase = { key: key, rect: base };
+    }
+    var dash = $('dashboard');
+    var W = Math.max(100, Math.floor(dash.clientWidth || 0));
+    var maxW = Math.max(base.w, Math.floor((W - base.x) / 10) * 10);
+    var targetW = Math.max(base.w, Math.min(maxW, 640));
+    el.style.left = base.x + 'px';
+    el.style.top = base.y + 'px';
+    el.style.width = targetW + 'px';
+    el.style.height = 'auto';
+    if (el.scrollWidth > el.clientWidth + 1) {
+      var sw = snapUp10(el.scrollWidth + 1);
+      if (sw > targetW) {
+        targetW = Math.min(maxW, Math.max(base.w, sw));
+        el.style.width = targetW + 'px';
+      }
+    }
+    el.style.height = 'auto';
+    var h = Math.max(base.h, snapUp10(el.offsetHeight + 1));
+    el.style.width = targetW + 'px';
+    el.style.height = h + 'px';
+    el.classList.add('expanded');
+    visualRects[key] = { x: base.x, y: base.y, w: targetW, h: h };
+    updateDashHeight();
+    redrawOpenCharts();
+  }
+
+  function startTileDrag(e, card, key, resizeMode) {
+    var src = visualRects[key];
+    if (!src) return;
+    var mode = resizeMode ? 'resize' : 'move';
+    var startX = e.clientX, startY = e.clientY;
+    var orig = { x: src.x, y: src.y, w: src.w, h: src.h };
+    var cur = { x: src.x, y: src.y, w: src.w, h: src.h };
+    var isExpanded = !!(expandedBase && expandedBase.key === key);
+    var baseRect = isExpanded ? { x: expandedBase.rect.x, y: expandedBase.rect.y, w: expandedBase.rect.w, h: expandedBase.rect.h } : null;
+    var moved = false;
+    card.classList.add('dragging');
+    visualRects[key] = cur;
+
+    function collides(x, y, w, h) {
+      if (isExpanded) return false;
+      var cards = layoutCards();
+      var rr = { x: x, y: y, w: w, h: h };
+      for (var i = 0; i < cards.length; i++) {
+        var ck = cards[i].key;
+        if (ck === key) continue;
+        var o = visualRects[ck];
+        if (o && rectsOverlap(rr, o)) return true;
+      }
+      return false;
+    }
+
+    function onMove(ev) {
+      var dx = ev.clientX - startX, dy = ev.clientY - startY;
+      if (!moved && Math.abs(dx) < 4 && Math.abs(dy) < 4) return;
+      moved = true;
+      if (ev.cancelable) ev.preventDefault();
+      var W = Math.max(220, Math.floor($('dashboard').clientWidth || 0));
+      if (mode === 'move') {
+        var nx = snap10(orig.x + dx), ny = snap10(orig.y + dy);
+        nx = Math.max(0, Math.min(snap10(W - cur.w), nx));
+        if (ny < 0) ny = 0;
+        if (!collides(nx, ny, cur.w, cur.h)) { cur.x = nx; cur.y = ny; }
+        else if (!collides(nx, cur.y, cur.w, cur.h)) { cur.x = nx; }
+        else if (!collides(cur.x, ny, cur.w, cur.h)) { cur.y = ny; }
+      } else {
+        var nw = Math.max(100, Math.min(snap10(orig.w + dx), snap10(W - cur.x)));
+        var nh = Math.max(80, snap10(orig.h + dy));
+        if (nw < 100) nw = 100;
+        if (nh < 80) nh = 80;
+        var bestW = cur.w, bestH = cur.h;
+        function trySize(tw, th) {
+          if (collides(cur.x, cur.y, tw, th)) return false;
+          card.style.width = tw + 'px';
+          card.style.height = th + 'px';
+          var okw = card.scrollWidth <= card.clientWidth + 1;
+          var okh = card.scrollHeight <= card.clientHeight + 1;
+          return okw && okh;
+        }
+        if (trySize(nw, nh)) { bestW = nw; bestH = nh; }
+        else if (trySize(nw, cur.h)) { bestW = nw; }
+        else if (trySize(cur.w, nh)) { bestH = nh; }
+        cur.w = bestW;
+        cur.h = bestH;
+        card.style.width = cur.w + 'px';
+        card.style.height = cur.h + 'px';
+      }
+      card.style.left = cur.x + 'px';
+      card.style.top = cur.y + 'px';
+      card.style.width = cur.w + 'px';
+      card.style.height = cur.h + 'px';
+      updateDashHeight();
+    }
+
+    function onUp() {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      card.classList.remove('dragging');
+      if (moved) {
+        if (isExpanded) {
+          if (mode === 'resize') {
+            expandedBase.rect = { x: cur.x, y: cur.y, w: cur.w, h: cur.h };
+            layout.rects[key] = { x: cur.x, y: cur.y, w: cur.w, h: cur.h };
+          } else {
+            expandedBase.rect.x = cur.x;
+            expandedBase.rect.y = cur.y;
+            layout.rects[key] = { x: cur.x, y: cur.y, w: baseRect.w, h: baseRect.h };
+          }
+        } else {
+          layout.rects[key] = { x: cur.x, y: cur.y, w: cur.w, h: cur.h };
+        }
+        saveLayout();
+        updateDashHeight();
+        redrawOpenCharts();
+        suppressClick = true;
+        setTimeout(function () { suppressClick = false; }, 0);
+      }
+    }
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  }
   var uiState = {};
   var editingId = null;
   var DOUBLE_CLICK_MS = 1000;
@@ -600,6 +1040,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     if (!config.length) {
       box.innerHTML = '<div class="empty">Brak skonfigurowanych urządzeń.<br>Przejdź do <b>Administracja</b> i wklej dane (devices.json z tinytuya wizard lub ręcznie), ' +
         'albo kliknij <b>Wyszukaj w sieci</b>.</div>';
+      applyFreeLayout();
       return;
     }
     var html = '';
@@ -607,7 +1048,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
       var ui = getUi(dev.id);
       html += '<div class="card device" data-id="' + esc(dev.id) + '">' +
         '<div class="row"><div class="name">' + esc(dev.name) + '</div>' +
-        '<span class="badge">…</span></div>' +
+        '<span class="tile-tools"><span class="badge">…</span><span class="tile-grip" title="Przeciągnij kafelek">⠿</span></span></div>' +
         '<div class="ctlbar">' +
           '<span class="sumlink" role="button" tabindex="0">' + (ui.open ? 'Szczegóły ▴' : 'Szczegóły ▾') + '</span>' +
           '<button class="power" type="button"><span class="dot"></span><span class="ptxt">SPRAWDZAM…</span></button>' +
@@ -637,7 +1078,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
             '<span class="legend-energy">▮ pobór energii (czas)</span></div>' +
             '<canvas class="hourly"></canvas></div>' +
           '<div class="raw"><details><summary>Surowy stan (dps)</summary><pre></pre></details></div>' +
-        '</div></div>';
+        '</div><span class="tile-resize" title="Zmień rozmiar"></span></div>';
     });
     box.innerHTML = html;
     var cards = box.querySelectorAll('.device');
@@ -705,6 +1146,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
           }
           card.querySelector('.morebody').hidden = !ui.open;
           sum.textContent = ui.open ? 'Szczegóły ▴' : 'Szczegóły ▾';
+          if (layout.mode === 'free') expandOpenTile();
           if (ui.open) {
             if (ui.history) drawCharts(id);
             loadHistory(id);
@@ -721,6 +1163,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
       var ui = getUi(dev.id);
       if (ui.open && ui.history) drawCharts(dev.id);
     });
+    applyFreeLayout();
   }
 
   function collapseDetails(id) {
@@ -733,6 +1176,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     if (body) body.hidden = true;
     var sum = card.querySelector('.sumlink');
     if (sum) sum.textContent = 'Szczegóły ▾';
+    if (layout.mode === 'free') expandOpenTile();
   }
 
   function collapseAllDetails(exceptId) {
@@ -1300,6 +1744,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     heatOpen = false;
     $('heatBody').hidden = true;
     $('heatSum').textContent = 'Szczegóły ▾';
+    if (layout.mode === 'free') expandOpenTile();
   }
 
   function loadHeating() {
@@ -1660,6 +2105,41 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     if (e.key === 'Enter') this.blur();
   });
   $('btnRefresh').addEventListener('click', function () { loadStatus(); loadHeating(); });
+  $('btnLayoutMode').addEventListener('click', function () {
+    layout.mode = layout.mode === 'free' ? 'list' : 'free';
+    saveLayout();
+    updateLayoutModeBtn();
+    applyFreeLayout();
+  });
+  $('btnLayoutReset').addEventListener('click', function () {
+    layout.mode = 'free';
+    layout.rects = {};
+    saveLayout();
+    updateLayoutModeBtn();
+    applyFreeLayout();
+  });
+  document.addEventListener('click', function (e) {
+    if (suppressClick) {
+      e.stopPropagation();
+      e.preventDefault();
+      suppressClick = false;
+    }
+  }, true);
+  $('dashboard').addEventListener('pointerdown', function (e) {
+    if (layout.mode !== 'free') return;
+    if (e.button !== undefined && e.button !== 0) return;
+    var target = e.target;
+    if (target.closest('button, a, input, select, textarea, canvas, .sumlink, label')) return;
+    var card = target.closest('.card');
+    if (!card) return;
+    var key = cardLayoutKey(card);
+    if (!key) return;
+    var isGrip = !!target.closest('.tile-grip');
+    var isResize = !!target.closest('.tile-resize');
+    var isRow = !!target.closest('.row');
+    if (!isGrip && !isResize && !isRow) return;
+    startTileDrag(e, card, key, !!target.closest('.tile-resize'));
+  });
   $('heatSum').addEventListener('click', function () {
     if (!heatOpen) {
       collapseAllDetails(null);
@@ -1669,6 +2149,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     }
     $('heatBody').hidden = !heatOpen;
     $('heatSum').textContent = heatOpen ? 'Szczegóły ▴' : 'Szczegóły ▾';
+    if (layout.mode === 'free') expandOpenTile();
     if (heatOpen) {
       loadHeating();
       if (heatData) drawHeatingCharts();
@@ -1855,14 +2336,20 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
   window.addEventListener('resize', function () {
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(function () {
-      config.forEach(function (dev) {
-        var ui = getUi(dev.id);
-        if (ui.open && ui.history) drawCharts(dev.id);
-      });
-      if (heatOpen) drawHeatingCharts();
+      if (layout.mode === 'free') {
+        applyFreeLayout();
+      } else {
+        config.forEach(function (dev) {
+          var ui = getUi(dev.id);
+          if (ui.open && ui.history) drawCharts(dev.id);
+        });
+        if (heatOpen) drawHeatingCharts();
+      }
     }, 200);
   });
 
+  loadLayout();
+  updateLayoutModeBtn();
   loadConfig().then(function () {
     loadSettings();
     loadStatus();
