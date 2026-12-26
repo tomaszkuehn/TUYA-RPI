@@ -348,7 +348,6 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
   <section id="viewDevices">
     <div class="toolbar">
       <button id="btnRefresh" class="act primary" type="button">Odśwież stan</button>
-      <span id="autoInfo" class="muted"></span>
     </div>
     <div id="devices" class="grid"></div>
   </section>
@@ -485,6 +484,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
   var statusMap = {};
   var timer = null;
   var busyStatus = false;
+  var lastStatusKey = '';
   var toggling = {};
   var uiState = {};
   var editingId = null;
@@ -1237,10 +1237,13 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     return api('/api/status').then(function (j) {
       var m = {};
       (j.devices || []).forEach(function (s) { m[s.id] = s; });
+      var key = JSON.stringify(m);
+      if (key === lastStatusKey) return;
+      lastStatusKey = key;
       statusMap = m;
       updateCards();
     }).catch(function () {
-      updateCards();
+      if (!lastStatusKey) updateCards();
     }).then(function () { busyStatus = false; });
   }
 
@@ -1621,7 +1624,6 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
         if (ui.open) loadHistory(dev.id);
       });
     }, 30000);
-    $('autoInfo').textContent = 'auto-odświeżanie co 5 s';
   }).catch(function (e) {
     $('devices').innerHTML = '<div class="empty">Błąd połączenia z serwerem: ' + esc(e.message) + '</div>';
   });
