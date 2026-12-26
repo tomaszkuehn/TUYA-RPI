@@ -19,7 +19,7 @@ except ImportError:
 import tuya_proto
 from tuya_proto import TuyaClient, TuyaError, energy_from_dps
 
-VERSION = "0.1.0"
+VERSION = "0.1.2"
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(BASE_DIR, "web")
 DATA_DIR = os.environ.get("TUYA_DATA_DIR", os.path.join(BASE_DIR, "data"))
@@ -33,7 +33,7 @@ HISTORY_LOCK = threading.Lock()
 DATA_LOCK = threading.Lock()
 DEVICE_LOCKS = {}
 DEVICE_LOCKS_LOCK = threading.Lock()
-MAX_BODY = 1024 * 1024 * 4
+MAX_BODY = 1024 * 1024 * 6
 try:
     SAMPLE_SECONDS = int(float(os.environ.get("TUYA_SAMPLE_SECONDS", "60")))
 except Exception:
