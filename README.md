@@ -8,7 +8,7 @@ Projekt towarzyszy dokumentowi `../procedura-rpi-cloudcutter.html` (pełna proce
 
 - **Sterowanie:** jeden duży przycisk na karcie pokazujący stan (WŁĄCZONE / WYŁĄCZONE); klik = przełączenie.
 - **Pomiary:** moc (W), napięcie (V), prąd (A), energia (kWh) z kafelków w rozwijanych szczegółach.
-- **Historia i wykresy:** próbkowanie co 30 s (retencja 7 dni), wykresy w czasie mocy, napięcia, prądu i energii (zakres 1 h / 6 h / 24 h / 7 dni) oraz godziny wykres słupkowy 24 h włączony/wyłączony.
+- **Historia i wykresy:** próbkowanie co 60 s (konfigurowalne w Administracji, retencja 7 dni), wykresy w czasie mocy, napięcia, prądu oraz energii liczonej z mocy (godzinowe słupki kWh wg zegara) — zakres 1 h / 6 h / 24 h / 7 dni; dodatkowo 24-godzinny wykres słupkowy włączony/wyłączony.
 - **Reset licznika kWh:** lokalny (offset od aktualnego stanu licznika urządzenia).
 - **Wyszukiwanie urządzeń:** UDP 6666/6667/7000 (w tym broadcast `REQ_DEVINFO` dla 3.5) + sweep TCP 6668 + ARP.
 - **Administracja:** formularz ręczny, import `devices.json` z `tinytuya wizard` (wpisanie lub wybór pliku), lista zapisanych urządzeń.
@@ -45,7 +45,7 @@ Panel: `http://<IP-RPi>:8090/`. Dane urządzeń: `/opt/TUYA-RPI/data/devices.jso
 | `TUYA_PANEL_HOST` | `0.0.0.0` | adres nasłuchu |
 | `TUYA_PANEL_PORT` | `8090` | port HTTP |
 | `TUYA_DATA_DIR` | `<katalog app>/data` | katalog danych (`devices.json`, `history/`, `energy_offsets.json`) |
-| `TUYA_SAMPLE_SECONDS` | `30` | interwał próbkowania historii (min. 5 s) |
+| `TUYA_SAMPLE_SECONDS` | `60` | domyślny interwał próbkowania historii (min. 5 s); można zmienić w panelu Administracja (`data/settings.json`) |
 | `TUYA_HISTORY_DAYS` | `7` | retencja historii w dniach |
 
 ### Format `devices.json`
@@ -73,6 +73,8 @@ Panel: `http://<IP-RPi>:8090/`. Dane urządzeń: `/opt/TUYA-RPI/data/devices.jso
 | POST | `/api/devices` | dodaj / zaktualizuj urządzenie |
 | DELETE | `/api/devices/<id>` | usuń urządzenie |
 | POST | `/api/devices/import` | import JSON (`{"text": "..."}`) |
+| GET | `/api/settings` | ustawienia (interwał próbkowania) |
+| POST | `/api/settings` | zmiana ustawień (`{"sample_seconds": 60}`) |
 | GET | `/api/status` | stan wszystkich urządzeń (online, on, energia, dps) |
 | GET | `/api/discover?seconds=5&sweep=1` | skan sieci |
 | POST | `/api/devices/<id>/on` / `off` / `toggle` | sterowanie przekaźnikiem |

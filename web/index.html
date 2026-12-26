@@ -289,6 +289,18 @@ td .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; word
     </div>
 
     <div class="card">
+      <h2>Ustawienia próbkowania</h2>
+      <p class="muted">Co ile sekund zapisywać próbkę historii (stan, moc, napięcie, prąd). Domyślnie 60 s (1 minuta). Zakres 5–3600 s; zmiana działa od razu, bez restartu.</p>
+      <div class="toolbar" style="margin-bottom:0">
+        <label class="field" style="max-width:280px">Interwał próbkowania (sekundy)
+          <input id="fSample" type="number" min="5" max="3600" step="1" value="60">
+        </label>
+        <button id="btnSaveSettings" class="act primary" type="button" style="align-self:flex-end">Zapisz ustawienia</button>
+        <span id="settingsInfo" class="msg"></span>
+      </div>
+    </div>
+
+    <div class="card">
       <h2>Zapisane urządzenia</h2>
       <table>
         <thead>
@@ -1023,7 +1035,29 @@ td .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; word
   $('btnDiscover').addEventListener('click', discover);
   $('btnSave').addEventListener('click', saveDevice);
   $('btnClear').addEventListener('click', clearForm);
+  function loadSettings() {
+    return api('/api/settings').then(function (j) {
+      var s = j.settings || {};
+      $('fSample').value = s.sample_seconds || 60;
+    }).catch(function () {});
+  }
+
+  function saveSettings() {
+    var v = Number($('fSample').value);
+    if (!isFinite(v) || v < 5 || v > 3600) {
+      showMsg($('settingsInfo'), 'Podaj liczbę sekund z zakresu 5–3600.', false);
+      return;
+    }
+    api('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sample_seconds: Math.round(v) }) })
+      .then(function (j) {
+        $('fSample').value = j.settings.sample_seconds;
+        showMsg($('settingsInfo'), 'Zapisano: próbkowanie co ' + j.settings.sample_seconds + ' s.', true);
+      })
+      .catch(function (e) { showMsg($('settingsInfo'), e.message, false); });
+  }
+
   $('btnImport').addEventListener('click', function () { importDevices(); });
+  $('btnSaveSettings').addEventListener('click', saveSettings);
 
   var resizeTimer = null;
   window.addEventListener('resize', function () {
@@ -1037,6 +1071,7 @@ td .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; word
   });
 
   loadConfig().then(function () {
+    loadSettings();
     loadStatus();
     timer = setInterval(function () {
       if (!document.hidden) loadStatus();

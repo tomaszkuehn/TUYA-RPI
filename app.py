@@ -22,15 +22,16 @@ DATA_DIR = os.environ.get("TUYA_DATA_DIR", os.path.join(BASE_DIR, "data"))
 DEVICES_FILE = os.path.join(DATA_DIR, "devices.json")
 HISTORY_DIR = os.path.join(DATA_DIR, "history")
 OFFSETS_FILE = os.path.join(DATA_DIR, "energy_offsets.json")
+SETTINGS_FILE = os.path.join(DATA_DIR, "settings.json")
 HISTORY_LOCK = threading.Lock()
 DATA_LOCK = threading.Lock()
 DEVICE_LOCKS = {}
 DEVICE_LOCKS_LOCK = threading.Lock()
 MAX_BODY = 1024 * 256
 try:
-    SAMPLE_SECONDS = int(float(os.environ.get("TUYA_SAMPLE_SECONDS", "30")))
+    SAMPLE_SECONDS = int(float(os.environ.get("TUYA_SAMPLE_SECONDS", "60")))
 except Exception:
-    SAMPLE_SECONDS = 30
+    SAMPLE_SECONDS = 60
 if SAMPLE_SECONDS < 5:
     SAMPLE_SECONDS = 5
 try:
@@ -86,6 +87,41 @@ def save_offsets(data):
     os.replace(tmp, OFFSETS_FILE)
 
 
+def load_settings():
+    default = {"sample_seconds": SAMPLE_SECONDS}
+    try:
+        with open(SETTINGS_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except Exception:
+        return default
+    if not isinstance(data, dict):
+        return default
+    out = dict(default)
+    try:
+        v = int(float(data.get("sample_seconds", SAMPLE_SECONDS)))
+        if v < 5:
+            v = 5
+        if v > 3600:
+            v = 3600
+        out["sample_seconds"] = v
+    except Exception:
+        pass
+    return out
+
+
+def save_settings(data):
+    if not os.path.isdir(DATA_DIR):
+        os.makedirs(DATA_DIR)
+    tmp = SETTINGS_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, SETTINGS_FILE)
+
+
+def current_sample_seconds():
+    return load_settings()["sample_seconds"]
+
+
 def get_offset_info(dev_id):
     rec = load_offsets().get(dev_id)
     offset = 0.0
@@ -122,7 +158,7 @@ def integrate_power_wh(raw, bucket_start, end_ts, clip_start=None):
     if clip_start is None:
         clip_start = bucket_start
     lo = max(bucket_start, clip_start)
-    max_gap = max(120.0, SAMPLE_SECONDS * 3.0)
+    max_gap = max(120.0, current_sample_seconds() * 3.0)
     segs = []
     for i in range(len(raw) - 1):
         s0 = raw[i]
@@ -316,27 +352,33 @@ def history_payload(dev_id, hours):
         "samples": points, "hourly": hourly, "energy_hourly": energy_hourly,
         "hourly_start": hstart,
         "energy": {"offset_wh": offset, "raw_wh": last_raw, "reset_at": reset_at},
-        "sample_seconds": SAMPLE_SECONDS,
+        "sample_seconds": current_sample_seconds(),
     }
 
 
 def recorder_loop():
+    last_run = 0.0
     while True:
-        started = time.time()
-        try:
-            for dev in load_devices():
-                try:
-                    st = query_device(dev)
-                    if st.get("online"):
-                        record_sample(dev["id"], st)
-                except Exception:
-                    pass
-        except Exception:
-            pass
-        elapsed = time.time() - started
-        wait = SAMPLE_SECONDS - elapsed
-        if wait < 2.0:
+        interval = float(current_sample_seconds())
+        now = time.time()
+        if last_run <= 0.0 or now - last_run >= interval:
+            last_run = now
+            try:
+                for dev in load_devices():
+                    try:
+                        st = query_device(dev)
+                        if st.get("online"):
+                            record_sample(dev["id"], st)
+                    except Exception:
+                        pass
+            except Exception:
+                pass
+            continue
+        wait = last_run + interval - time.time()
+        if wait > 2.0:
             wait = 2.0
+        if wait < 0.2:
+            wait = 0.2
         time.sleep(wait)
 
 
@@ -543,6 +585,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/devices":
             self._json(200, {"ok": True, "devices": load_devices()})
             return
+        if path == "/api/settings":
+            self._json(200, {"ok": True, "settings": load_settings()})
+            return
         if path == "/api/status":
             devices = load_devices()
             self._json(200, {"ok": True, "devices": status_all(devices)})
@@ -592,6 +637,21 @@ class Handler(BaseHTTPRequestHandler):
             data = self._read_json()
         except ValueError as e:
             self._json(400, {"ok": False, "error": str(e)})
+            return
+        if path == "/api/settings":
+            try:
+                v = int(round(float(data.get("sample_seconds"))))
+            except Exception:
+                self._json(400, {"ok": False, "error": "podaj sample_seconds (liczba sekund)"})
+                return
+            if v < 5 or v > 3600:
+                self._json(400, {"ok": False, "error": "sample_seconds musi byc w zakresie 5..3600"})
+                return
+            with HISTORY_LOCK:
+                cur = load_settings()
+                cur["sample_seconds"] = v
+                save_settings(cur)
+            self._json(200, {"ok": True, "settings": cur})
             return
         if path == "/api/devices":
             try:
