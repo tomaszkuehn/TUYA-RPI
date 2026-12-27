@@ -263,6 +263,7 @@ button.act:disabled { opacity: 0.5; cursor: wait; }
 .badge.on, .badge.online { background: rgba(34,197,94,.15); color: var(--on); border-color: rgba(34,197,94,.4); }
 .badge.off { background: rgba(100,116,139,.2); color: #cbd5e1; }
 .badge.err { background: rgba(248,113,113,.12); color: var(--err); border-color: rgba(248,113,113,.4); }
+.badge.warn { background: rgba(251,191,36,.15); color: var(--warn); border-color: rgba(251,191,36,.4); }
 button.power {
   width: auto;
   min-width: 170px;
@@ -573,7 +574,9 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     </div>
 
     <div class="card">
-      <h2>Wygląd</h2>
+      <details class="fold" id="appearanceFold">
+        <summary>Wygląd</summary>
+        <div class="foldbody">
       <div class="formgrid">
         <label class="field">Motyw
           <select id="fTheme">
@@ -603,6 +606,8 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
         <button id="btnRemoveBg" class="act danger" type="button">Usuń tło</button>
         <span id="appearanceInfo" class="msg"></span>
       </div>
+        </div>
+      </details>
     </div>
 
     <div class="card">
@@ -1950,6 +1955,25 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     if (fold) fold.open = true;
   }
 
+  function enterUpdateMode(dev, found) {
+    editingId = dev.id;
+    fillForm({
+      id: dev.id,
+      name: dev.name,
+      ip: (found && found.ip) || dev.ip,
+      key: dev.key,
+      version: (found && (found.version === '3.4' || found.version === '3.5')) ? found.version : (dev.version || '3.3'),
+      dp: dev.dp || '1'
+    });
+    $('fUnlock').checked = false;
+    applyFieldLock(false);
+    $('unlockRow').hidden = true;
+    $('btnCancel').hidden = false;
+    $('editTitle').textContent = 'Aktualizuj istniejące urządzenie: ' + (dev.name || dev.id);
+    var fold = $('editFold');
+    if (fold) fold.open = true;
+  }
+
   function clearForm() {
     enterAddMode();
     showMsg($('saveInfo'), '', true);
@@ -2056,6 +2080,34 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     reader.readAsText(file);
   });
 
+  function autoUpdateExisting(existing, found) {
+    var ver = (found.version === '3.4' || found.version === '3.5') ? found.version : (existing.version || '3.3');
+    var body = {
+      id: existing.id,
+      name: existing.name,
+      ip: found.ip || existing.ip,
+      key: existing.key,
+      version: ver,
+      dp: existing.dp || '1'
+    };
+    return api('/api/devices', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      .then(function () { return loadConfig(); })
+      .then(function () { return loadStatus(); })
+      .then(function () {
+        setTab('admin');
+        var fold = $('editFold');
+        if (fold) fold.open = true;
+        showMsg($('saveInfo'), 'Zaktualizowano istniejące urządzenie „' + (existing.name || existing.id) + '” (IP ' +
+          (existing.ip || '—') + ' → ' + body.ip + ').', true);
+      })
+      .catch(function (e) {
+        setTab('admin');
+        var fold = $('editFold');
+        if (fold) fold.open = true;
+        showMsg($('saveInfo'), 'Błąd aktualizacji: ' + e.message, false);
+      });
+  }
+
   function discover() {
     var btn = $('btnDiscover');
     btn.disabled = true;
@@ -2075,8 +2127,11 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
             '<td>' + esc(r.version || '') + '</td>' +
             '<td class="mono">' + esc(r.product_key || '') + '</td>' +
             '<td class="mono">' + esc(r.mac || '') + '</td>' +
-            '<td>' + (r.configured ? '<span class="badge on">SKONFIGUROWANE</span>' : '<span class="badge">NOWE</span>') + '</td>' +
-            '<td><button class="act" type="button" data-add="' + idx + '">Dodaj / edytuj</button></td>' +
+            '<td>' + (r.ip_changed ? '<span class="badge warn">ZMIENIONY IP</span>' :
+              (r.configured ? '<span class="badge on">SKONFIGUROWANE</span>' : '<span class="badge">NOWE</span>')) +
+              (r.ip_changed && r.existing_ip ? ' <span class="muted mono">było: ' + esc(r.existing_ip) + '</span>' : '') + '</td>' +
+            '<td><button class="act" type="button" data-add="' + idx + '">' +
+              (r.ip_changed ? 'Zaktualizuj' : (r.configured ? 'Edytuj' : 'Dodaj')) + '</button></td>' +
             '</tr>';
         });
         html += '</tbody></table></div></div>';
@@ -2087,25 +2142,38 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
             var r = list[Number(this.getAttribute('data-add'))];
             var existing = null;
             for (var k = 0; k < config.length; k++) {
-              if (r.gw_id && config[k].id === r.gw_id) { existing = config[k]; break; }
+              if ((r.existing_id && config[k].id === r.existing_id) || (r.gw_id && config[k].id === r.gw_id)) { existing = config[k]; break; }
             }
             if (existing) {
+              var verDiff = !!(r.version && existing.version && r.version !== existing.version);
+              if (r.ip_changed || verDiff) {
+                var ub = this;
+                ub.disabled = true;
+                ub.textContent = 'Aktualizuję…';
+                autoUpdateExisting(existing, r).then(function () { ub.disabled = false; ub.textContent = 'Zaktualizuj'; });
+                return;
+              }
               enterEditMode(existing);
-            } else {
-              enterAddMode({
-                id: r.gw_id || '',
-                name: r.name || '',
-                ip: r.ip || '',
-                key: '',
-                version: (r.version === '3.4' || r.version === '3.5') ? r.version : '3.3',
-                dp: '1'
-              });
+              setTab('admin');
+              var fold = $('editFold');
+              if (fold) fold.open = true;
+              showMsg($('saveInfo'), 'Konfiguracja aktualna. Możesz edytować urządzenie ręcznie.', true);
+              $('fKey').focus();
+              return;
             }
+            enterAddMode({
+              id: r.gw_id || '',
+              name: r.name || '',
+              ip: r.ip || '',
+              key: '',
+              version: (r.version === '3.4' || r.version === '3.5') ? r.version : '3.3',
+              dp: '1'
+            });
             setTab('admin');
-            var fold = $('editFold');
-            if (fold) fold.open = true;
-            showMsg($('saveInfo'), existing ? 'Edytujesz istniejące urządzenie.' : 'Uzupełnij local key i kliknij Zapisz.', true);
-            ($('fKey').value && !existing ? $('fName') : $('fKey')).focus();
+            var fold2 = $('editFold');
+            if (fold2) fold2.open = true;
+            showMsg($('saveInfo'), 'Uzupełnij local key i kliknij Zapisz.', true);
+            ($('fKey').value ? $('fName') : $('fKey')).focus();
           });
         }
       })

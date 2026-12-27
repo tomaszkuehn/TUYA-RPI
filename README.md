@@ -6,12 +6,15 @@ Projekt towarzyszy dokumentowi `../procedura-rpi-cloudcutter.html` (pełna proce
 
 ## Funkcje
 
-- **Sterowanie:** jeden duży przycisk na karcie pokazujący stan (WŁĄCZONE / WYŁĄCZONE); klik = przełączenie.
+- **Sterowanie:** jeden duży przycisk na karcie pokazujący stan (WŁĄCZONE / WYŁĄCZONE); klik = przełączenie (podwójne kliknięcie w 1 s).
 - **Pomiary:** moc (W), napięcie (V), prąd (A), energia (kWh) z kafelków w rozwijanych szczegółach.
-- **Historia i wykresy:** próbkowanie co 60 s (konfigurowalne w Administracji, retencja 7 dni), wykresy w czasie mocy, napięcia, prądu oraz energii liczonej z mocy (godzinowe słupki kWh wg zegara) — zakres 1 h / 6 h / 24 h / 7 dni; dodatkowo 24-godzinny wykres słupkowy włączony/wyłączony.
+- **Historia i wykresy:** próbkowanie co 60 s (konfigurowalne w Ustawieniach, retencja 7 dni), wykresy w czasie mocy, napięcia, prądu oraz energii liczonej z mocy (godzinowe słupki kWh wg zegara) — zakres 1 h / 6 h / 24 h / 7 dni; dodatkowo 24-godzinny wykres słupkowy włączony/wyłączony.
 - **Reset licznika kWh:** lokalny (offset od aktualnego stanu licznika urządzenia).
-- **Wyszukiwanie urządzeń:** UDP 6666/6667/7000 (w tym broadcast `REQ_DEVINFO` dla 3.5) + sweep TCP 6668 + ARP.
-- **Administracja:** formularz ręczny, import `devices.json` z `tinytuya wizard` (wpisanie lub wybór pliku), lista zapisanych urządzeń.
+- **Kafelek ogrzewania:** odczyt `/var/www/html/temp.json` (serwis `5w.py`), status GRZEJE/CZUWANIE/ZATRZYMANE/PAUZA/OFFLINE, temperatura, progi załącz/wyłącz, korekta, wykresy temperatury i słupków grzania, przycisk „Panel ogrzewania" (przekierowanie na `/tmp.html` na porcie 80). Kafelek standardowo zajmuje 50% szerokości (na ekranach ≤ 900 px 100%).
+- **Swobodny układ kafelków:** przeciąganie za uchwyt `⠿`/nagłówek i zmiana rozmiaru (prawy dolny róg) z siatką 10 px, minimalnym odstępem 10 px między kafelkami, brakiem nakładania i minimalnym rozmiarem dopasowanym do zawartości; układ zapisywany w `localStorage` przeglądarki (`tuyaPanelLayout_v1`). Przełącznik „Widok listy / Widok kafelków" i „Ustawienia układu" → reset. Otwarcie szczegółów powiększa kafelek (może nachodzić na inne, wraca do bazowego rozmiaru po zwinięciu).
+- **Wygląd:** edytowalna nazwa panelu w nagłówku (max 25 znaków, auto-szerokość), motywy ciemny/jasny/kremowy, kolor przycisków (akcent), obrazek tła (max 3 MB, automatyczna kompresja), przezroczystość kart i paneli (0–100%, przyciski i teksty zawsze pełne). Tło rysowane na stałej warstwie `body::before` (stabilne na telefonie).
+- **Wyszukiwanie urządzeń:** UDP 6666/6667/7000 (w tym broadcast `REQ_DEVINFO` dla 3.5) + sweep TCP 6668 + ARP. Wyniki rozpoznają już skonfigurowane urządzenia (po Device ID lub IP); przy zmianie IP/wersji przycisk „Zaktualizuj" automatycznie aktualizuje istniejący wpis w konfiguracji (z zachowaniem local key), bez trybu edycji i bez dodawania duplikatu.
+- **Ustawienia:** formularz ręczny, import `devices.json` z `tinytuya wizard` (wpisanie lub wybór pliku), lista zapisanych urządzeń, wyszukiwanie w sieci, zapis wyglądu.
 - **Obsługiwane modele:** m.in. T34 Smart Plug+ (`productKey keyjnuy4s3kre7m7`): DP1 przekaźnik, DP9 timer, DP20 energia (Wh), DP21 prąd (mA), DP22 moc (W×10), DP23 napięcie (V×10), DP24 test, DP29 błąd, DP38 stan po starcie, DP42/43 harmonogramy. Dla klasycznych gniazdek metering: DP17 energia, DP18 prąd, DP19 moc (W×10), DP20 napięcie (V×10).
 
 ## Pliki
@@ -19,7 +22,7 @@ Projekt towarzyszy dokumentowi `../procedura-rpi-cloudcutter.html` (pełna proce
 ```
 app.py                     serwer HTTP + API + próbkowanie historii + wątek zapisu
 tuya_proto.py              protokoły Tuya 3.3/3.4/3.5 (stdlib: AES‑ECB, AES‑GCM), odkrywanie, mapowanie energii
-web/index.html             SPA (panel urządzeń + administracja), wykresy na canvas
+web/index.html             SPA (panel urządzeń + ustawienia, kafelki swobodne, wykresy na canvas)
 deploy/tuya-panel.service  unit systemd
 ```
 
@@ -45,10 +48,22 @@ Panel: `http://<IP-RPi>:8090/`. Dane urządzeń: `/opt/TUYA-RPI/data/devices.jso
 | `TUYA_PANEL_HOST` | `0.0.0.0` | adres nasłuchu |
 | `TUYA_PANEL_PORT` | `8090` | port HTTP |
 | `TUYA_DATA_DIR` | `<katalog app>/data` | katalog danych (`devices.json`, `history/`, `energy_offsets.json`) |
-| `TUYA_SAMPLE_SECONDS` | `60` | domyślny interwał próbkowania historii (min. 5 s); można zmienić w panelu Administracja (`data/settings.json`) |
+| `TUYA_SAMPLE_SECONDS` | `60` | domyślny interwał próbkowania historii (min. 5 s); można zmienić w panelu Ustawienia (`data/settings.json`) |
 | `TUYA_FLUSH_SECONDS` | `900` | co ile sekund zrzucać bufor próbek na kartę SD (min. 10 s) |
 | `TUYA_FLUSH_BYTES` | `8192` | zrzut bufora po przekroczeniu tylu bajtów |
 | `TUYA_HISTORY_DAYS` | `7` | retencja historii w dniach |
+| `TUYA_HEATING_FILE` | `/var/www/html/temp.json` | plik z danymi ogrzewania (odczyt przez `/api/heating`) |
+
+### Ustawienia (`data/settings.json`)
+
+| Pole | Domyślnie | Opis |
+|---|---|---|
+| `sample_seconds` | `60` | interwał próbkowania historii (5–3600 s) |
+| `theme` | `dark` | motyw: `dark`, `light`, `cream` |
+| `accent` | `#2dd4bf` | kolor przycisków (`#rrggbb`) |
+| `title` | `TUYA-RPI` | nazwa w nagłówku (1–25 znaków) |
+| `panel_alpha` | `100` | przezroczystość kart i paneli (0–100%) |
+| `background` | `""` | typ MIME zapisanego tła (`image/jpeg`, `image/png`, `image/webp`, `image/gif`) lub pusty |
 
 ### Format `devices.json`
 
@@ -83,10 +98,14 @@ Wersja aplikacji jest w `app.py` (`VERSION`) i jest zwracana przez `GET /api/hea
 | POST | `/api/devices` | dodaj / zaktualizuj urządzenie |
 | DELETE | `/api/devices/<id>` | usuń urządzenie |
 | POST | `/api/devices/import` | import JSON (`{"text": "..."}`) |
-| GET | `/api/settings` | ustawienia (interwał próbkowania) |
-| POST | `/api/settings` | zmiana ustawień (`{"sample_seconds": 60}`) |
-| GET | `/api/status` | stan wszystkich urządzeń (online, on, energia, dps) |
-| GET | `/api/discover?seconds=5&sweep=1` | skan sieci |
+| GET | `/api/settings` | ustawienia (próbkowanie, wygląd) |
+| POST | `/api/settings` | zmiana ustawień (`{"sample_seconds": 60}`, `theme`, `accent`, `title`, `panel_alpha`) |
+| GET | `/api/background` | obrazek tła (lub 404) |
+| POST | `/api/background` | ustawienie tła (`{"data_url": "data:image/..."}`, max 3 MB) |
+| DELETE | `/api/background` | usunięcie tła |
+| GET | `/api/status` | stan wszystkich urządzeń (offline, on, energia, dps) |
+| GET | `/api/heating` | dane ogrzewania z `temp.json` (online, temperatura, progi, korekta, tablice 1440 próbek) |
+| GET | `/api/discover?seconds=5&sweep=1` | skan sieci (z rozpoznaniem istniejących urządzeń: `configured`, `existing_id`, `existing_ip`, `ip_changed`) |
 | POST | `/api/devices/<id>/on` / `off` / `toggle` | sterowanie przekaźnikiem |
 | GET | `/api/devices/<id>/history?hours=24` | próbki + podsumowanie godzinowe 24 h + energia |
 | POST | `/api/devices/<id>/reset-energy` | reset lokalnego licznika kWh |
@@ -148,7 +167,7 @@ print(d.status())   # dps: 1 = przekaźnik, 20-23 = energia/prąd/moc/napięcie
 d.turn_on(); d.turn_off()
 ```
 
-**Ten projekt (TUYA-RPI)** robi to samo bez pip na RPi: po instalacji wejdź w **Administracja**, wybierz `devices.json` z wizarda (albo wklej dane), a urządzenie od razu pojawi się z przyciskiem stanu i wykresami. Alternatywnie na PC działa prostszy mostek `../serwer-tuya.py` (stdlib + tinytuya, port 8088, endpointy `/state`, `/on`, `/off`, `/toggle`, CORS `*`).
+**Ten projekt (TUYA-RPI)** robi to samo bez pip na RPi: po instalacji wejdź w **Ustawienia**, wybierz `devices.json` z wizarda (albo wklej dane), a urządzenie od razu pojawi się z przyciskiem stanu i wykresami. Alternatywnie na PC działa prostszy mostek `../serwer-tuya.py` (stdlib + tinytuya, port 8088, endpointy `/state`, `/on`, `/off`, `/toggle`, CORS `*`).
 
 Uwagi o `pip` / PEP 668: na Mint/Ubuntu użyj venv (`python3 -m venv ~/tuya-venv && source ~/tuya-venv/bin/activate`) lub `--break-system-packages`; tinytuya 1.22 wymaga Pythona ≥ 3.10 (dlatego panel na RPi z Py 3.4 ma własną implementację protokołu).
 

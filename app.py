@@ -19,7 +19,7 @@ except ImportError:
 import tuya_proto
 from tuya_proto import TuyaClient, TuyaError, energy_from_dps
 
-VERSION = "0.2.8"
+VERSION = "0.2.12"
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(BASE_DIR, "web")
 DATA_DIR = os.environ.get("TUYA_DATA_DIR", os.path.join(BASE_DIR, "data"))
@@ -814,11 +814,24 @@ def control_device(dev, action, value):
 def discover_with_config(seconds, sweep):
     found = tuya_proto.discover(seconds=seconds, sweep=sweep)
     known = {}
+    known_by_ip = {}
     for d in load_devices():
         known[d["id"]] = d
+        if d.get("ip"):
+            known_by_ip[d["ip"]] = d
     for rec in found:
         gw = rec.get("gw_id")
-        rec["configured"] = bool(gw and gw in known)
+        ex = known.get(gw) if gw else None
+        if ex is None and not gw:
+            ex = known_by_ip.get(rec.get("ip") or "")
+        if ex is not None:
+            rec["configured"] = True
+            rec["existing_id"] = ex.get("id")
+            rec["existing_name"] = ex.get("name") or ""
+            rec["existing_ip"] = ex.get("ip") or ""
+            rec["ip_changed"] = bool(gw and ex.get("ip") and rec.get("ip") and ex.get("ip") != rec.get("ip"))
+        else:
+            rec["configured"] = False
     found.sort(key=lambda r: (r.get("gw_id") is None, r["ip"]))
     return found
 
