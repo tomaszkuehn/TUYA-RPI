@@ -680,7 +680,27 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
   }
 
   function rectsOverlap(a, b) {
-    return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+    var g = 10;
+    return a.x < b.x + b.w + g && a.x + a.w + g > b.x && a.y < b.y + b.h + g && a.y + a.h + g > b.y;
+  }
+
+  function resolveRect(r, others, W) {
+    var guard = 0;
+    while (guard < 5000) {
+      var hit = null;
+      for (var i = 0; i < others.length; i++) {
+        if (others[i] === r) continue;
+        if (rectsOverlap(r, others[i])) { hit = others[i]; break; }
+      }
+      if (!hit) break;
+      var tryX = snap10(hit.x + hit.w + 10);
+      if (tryX > r.x && tryX + r.w <= W) r.x = tryX;
+      else r.y = snap10(hit.y + hit.h + 10);
+      if (r.x < 0) r.x = 0;
+      if (r.y < 0) r.y = 0;
+      guard++;
+    }
+    return r;
   }
 
   function defaultRects(cards, W) {
@@ -713,16 +733,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
       if (r.x + r.w > W) r.x = Math.max(0, snap10(W - r.w));
       if (r.x < 0) r.x = 0;
       if (r.y < 0) r.y = 0;
-      var guard = 0;
-      while (guard < 5000) {
-        var hit = false;
-        for (var i = 0; i < placed.length; i++) {
-          if (rectsOverlap(r, placed[i])) { hit = true; break; }
-        }
-        if (!hit) break;
-        r.y = snap10(r.y + 10);
-        guard++;
-      }
+      resolveRect(r, placed, W);
       placed.push(r);
       res[c.key] = r;
     });
@@ -802,19 +813,15 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
           if (nh2 > r.h) { r.h = nh2; el.style.height = r.h + 'px'; }
         }
       }
-      var guard = 0;
-      while (guard < 2000) {
-        var hit = false;
-        for (var j = 0; j < cards.length; j++) {
-          if (j === i) continue;
-          var o = visualRects[cards[j].key];
-          if (o && rectsOverlap(r, o)) { hit = true; break; }
-        }
-        if (!hit) break;
-        r.y = snap10(r.y + 10);
-        el.style.top = r.y + 'px';
-        guard++;
+      var others = [];
+      for (var j2 = 0; j2 < cards.length; j2++) {
+        if (cards[j2].key !== c.key) others.push(visualRects[cards[j2].key]);
       }
+      resolveRect(r, others, W);
+      el.style.left = r.x + 'px';
+      el.style.top = r.y + 'px';
+      el.style.width = r.w + 'px';
+      el.style.height = r.h + 'px';
     }
     updateDashHeight();
     expandOpenTile();
