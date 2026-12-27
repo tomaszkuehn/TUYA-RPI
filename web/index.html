@@ -48,6 +48,28 @@ body.light {
   --panel2-a: rgba(238, 242, 247, var(--ui-alpha));
   --input-a: rgba(248, 250, 252, var(--ui-alpha));
 }
+body.cream {
+  --bg: #f3e9d2;
+  --head: #fbf4e6;
+  --panel: #fdf8ec;
+  --panel2: #f0e3c8;
+  --input-bg: #fffaf0;
+  --border: #d9c49e;
+  --text: #3b2f21;
+  --muted: #8a765c;
+  --grid: #d9c49e;
+  --axis: #8a765c;
+  --on: #15803d;
+  --err: #b91c1c;
+  --warn: #b45309;
+  --head-a: rgba(251, 244, 230, var(--ui-alpha));
+  --panel-a: rgba(253, 248, 236, var(--ui-alpha));
+  --panel2-a: rgba(240, 227, 200, var(--ui-alpha));
+  --input-a: rgba(255, 250, 240, var(--ui-alpha));
+}
+body.cream button.power.on { background: rgba(34,197,94,.2); color: #15803d; border-color: #16a34a; box-shadow: 0 0 12px rgba(34,197,94,.25); }
+body.cream button.power.off { background: #e7d7b8; border-color: #b8a17a; color: #5b4a33; }
+body.cream .badge.off { background: rgba(91,74,51,.12); color: #5b4a33; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body {
@@ -410,7 +432,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     <button id="btnMenu" class="gear" type="button" aria-label="Menu" title="Menu">⚙</button>
     <div id="menuDrop" class="dropdown" hidden>
       <button id="tabDevices" type="button">Urządzenia</button>
-      <button id="tabAdmin" type="button">Administracja</button>
+      <button id="tabAdmin" type="button">Ustawienia</button>
     </div>
   </div>
 </header>
@@ -546,6 +568,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
           <select id="fTheme">
             <option value="dark">Ciemny</option>
             <option value="light">Jasny</option>
+            <option value="cream">Kremowy</option>
           </select>
         </label>
         <label class="field">Kolor przycisków
@@ -1038,7 +1061,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
   function renderDevices() {
     var box = $('devices');
     if (!config.length) {
-      box.innerHTML = '<div class="empty">Brak skonfigurowanych urządzeń.<br>Przejdź do <b>Administracja</b> i wklej dane (devices.json z tinytuya wizard lub ręcznie), ' +
+      box.innerHTML = '<div class="empty">Brak skonfigurowanych urządzeń.<br>Przejdź do <b>Ustawienia</b> i wklej dane (devices.json z tinytuya wizard lub ręcznie), ' +
         'albo kliknij <b>Wyszukaj w sieci</b>.</div>';
       applyFreeLayout();
       return;
@@ -1276,12 +1299,12 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
       pa = Math.max(0, Math.min(100, Math.round(Number(s.panel_alpha))));
     }
     appearance = {
-      theme: s.theme === 'light' ? 'light' : 'dark',
+      theme: (s.theme === 'light' || s.theme === 'cream') ? s.theme : 'dark',
       accent: /^#[0-9a-fA-F]{6}$/.test(s.accent || '') ? s.accent.toLowerCase() : '#2dd4bf',
       background: s.background || '',
       panel_alpha: pa
     };
-    document.body.className = appearance.theme === 'light' ? 'light' : '';
+    document.body.className = appearance.theme === 'dark' ? '' : appearance.theme;
     document.documentElement.style.setProperty('--accent', appearance.accent);
     document.documentElement.style.setProperty('--accent-text', hexLum(appearance.accent) > 0.55 ? '#06241f' : '#ffffff');
     document.documentElement.style.setProperty('--ui-alpha', String(appearance.panel_alpha / 100));
@@ -2213,7 +2236,8 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     document.documentElement.style.setProperty('--ui-alpha', String(v / 100));
   });
   $('btnSaveAppearance').addEventListener('click', function () {
-    var theme = $('fTheme').value === 'light' ? 'light' : 'dark';
+    var theme = $('fTheme').value;
+    if (theme !== 'light' && theme !== 'cream') theme = 'dark';
     var accent = $('fAccentHex').value.trim();
     var panelAlpha = Math.max(0, Math.min(100, Math.round(Number($('fAlpha').value) || 0)));
     if (!/^#[0-9a-fA-F]{6}$/.test(accent)) {

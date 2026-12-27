@@ -19,7 +19,7 @@ except ImportError:
 import tuya_proto
 from tuya_proto import TuyaClient, TuyaError, energy_from_dps
 
-VERSION = "0.2.3"
+VERSION = "0.2.5"
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(BASE_DIR, "web")
 DATA_DIR = os.environ.get("TUYA_DATA_DIR", os.path.join(BASE_DIR, "data"))
@@ -130,7 +130,7 @@ def load_settings():
     except Exception:
         pass
     theme = data.get("theme")
-    if theme in ("dark", "light"):
+    if theme in ("dark", "light", "cream"):
         out["theme"] = theme
     accent = data.get("accent")
     if isinstance(accent, str) and re.match(r"^#[0-9a-fA-F]{6}$", accent):
@@ -989,8 +989,8 @@ class Handler(BaseHTTPRequestHandler):
                         return
                     cur["sample_seconds"] = v
                 if "theme" in data:
-                    if data.get("theme") not in ("dark", "light"):
-                        self._json(400, {"ok": False, "error": "theme musi byc dark lub light"})
+                    if data.get("theme") not in ("dark", "light", "cream"):
+                        self._json(400, {"ok": False, "error": "theme musi byc dark, light lub cream"})
                         return
                     cur["theme"] = data.get("theme")
                 if "accent" in data:
