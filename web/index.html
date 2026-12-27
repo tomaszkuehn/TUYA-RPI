@@ -29,7 +29,7 @@
   --panel2-a: rgba(29, 42, 71, var(--ui-alpha));
   --input-a: rgba(11, 18, 34, var(--ui-alpha));
 }
-body.light {
+.light {
   --bg: #eef2f7;
   --head: #ffffff;
   --panel: #ffffff;
@@ -48,7 +48,7 @@ body.light {
   --panel2-a: rgba(238, 242, 247, var(--ui-alpha));
   --input-a: rgba(248, 250, 252, var(--ui-alpha));
 }
-body.cream {
+.cream {
   --bg: #f3e9d2;
   --head: #fbf4e6;
   --panel: #fdf8ec;
@@ -67,22 +67,33 @@ body.cream {
   --panel2-a: rgba(240, 227, 200, var(--ui-alpha));
   --input-a: rgba(255, 250, 240, var(--ui-alpha));
 }
-body.cream button.power.on { background: rgba(34,197,94,.2); color: #15803d; border-color: #16a34a; box-shadow: 0 0 12px rgba(34,197,94,.25); }
-body.cream button.power.off { background: #e7d7b8; border-color: #b8a17a; color: #5b4a33; }
-body.cream .badge.off { background: rgba(91,74,51,.12); color: #5b4a33; }
+.cream button.power.on { background: rgba(34,197,94,.2); color: #15803d; border-color: #16a34a; box-shadow: 0 0 12px rgba(34,197,94,.25); }
+.cream button.power.off { background: #e7d7b8; border-color: #b8a17a; color: #5b4a33; }
+.cream .badge.off { background: rgba(91,74,51,.12); color: #5b4a33; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
+html { background-color: var(--bg); }
 body {
   margin: 0;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  background-color: var(--bg);
+  background-color: transparent;
   color: var(--text);
   font-size: 15px;
+  min-height: 100vh;
+}
+body::before {
+  content: "";
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100vh;
+  background-image: var(--bg-image, none);
   background-size: cover;
   background-position: center;
-  background-attachment: fixed;
   background-repeat: no-repeat;
-  min-height: 100vh;
+  z-index: -1;
+  pointer-events: none;
 }
 header {
   display: flex;
@@ -615,6 +626,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
   var timer = null;
   var busyStatus = false;
   var lastStatusKey = '';
+  var lastDashW = 0;
   var toggling = {};
   var heatOpen = false;
   var heatData = null;
@@ -766,9 +778,11 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
   function applyFreeLayout() {
     var dash = $('dashboard');
     if (!dash) return;
+    var scrollY = window.pageYOffset || document.documentElement.scrollTop || 0;
     var cards = layoutCards();
     if (layout.mode !== 'free') {
       dash.className = 'dash-list';
+      lastDashW = 0;
       expandedBase = null;
       cards.forEach(function (c) {
         c.el.classList.remove('expanded');
@@ -780,12 +794,14 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
       $('devices').style.height = '';
       visualRects = {};
       redrawOpenCharts();
+      restoreScrollY(scrollY);
       return;
     }
     dash.className = 'dash-free';
     expandedBase = null;
     cards.forEach(function (c) { c.el.classList.remove('expanded'); });
     var W = Math.max(220, Math.floor(dash.clientWidth || (dash.parentNode ? dash.parentNode.clientWidth : 0) || 600));
+    lastDashW = W;
     visualRects = computeRects(cards, W);
     cards.forEach(function (c) {
       var r = visualRects[c.key];
@@ -826,6 +842,14 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     updateDashHeight();
     expandOpenTile();
     redrawOpenCharts();
+    restoreScrollY(scrollY);
+  }
+
+  function restoreScrollY(y) {
+    try {
+      var cur = window.pageYOffset || document.documentElement.scrollTop || 0;
+      if (Math.abs(cur - y) > 1) window.scrollTo(0, y);
+    } catch (e) {}
   }
 
   function isCardDetailsOpen(card) {
@@ -1311,14 +1335,16 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
       background: s.background || '',
       panel_alpha: pa
     };
-    document.body.className = appearance.theme === 'dark' ? '' : appearance.theme;
+    var cls = appearance.theme === 'dark' ? '' : appearance.theme;
+    document.documentElement.className = cls;
+    document.body.className = cls;
     document.documentElement.style.setProperty('--accent', appearance.accent);
     document.documentElement.style.setProperty('--accent-text', hexLum(appearance.accent) > 0.55 ? '#06241f' : '#ffffff');
     document.documentElement.style.setProperty('--ui-alpha', String(appearance.panel_alpha / 100));
     if (appearance.background) {
-      document.body.style.backgroundImage = "url('/api/background?v=" + Date.now() + "')";
+      document.documentElement.style.setProperty('--bg-image', "url('/api/background?v=" + Date.now() + "')");
     } else {
-      document.body.style.backgroundImage = '';
+      document.documentElement.style.setProperty('--bg-image', 'none');
     }
     C_GRID = cssVar('--grid', '#2b3a5c');
     C_AXIS = cssVar('--axis', '#94a3b8');
@@ -2367,7 +2393,9 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
   window.addEventListener('resize', function () {
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(function () {
-      if (layout.mode === 'free') {
+      var dash = $('dashboard');
+      var w = dash ? Math.floor(dash.clientWidth || 0) : 0;
+      if (layout.mode === 'free' && w && w !== lastDashW) {
         applyFreeLayout();
       } else {
         config.forEach(function (dev) {
