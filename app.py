@@ -19,7 +19,7 @@ except ImportError:
 import tuya_proto
 from tuya_proto import TuyaClient, TuyaError, energy_from_dps
 
-VERSION = "0.2.12"
+VERSION = "0.2.15"
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(BASE_DIR, "web")
 DATA_DIR = os.environ.get("TUYA_DATA_DIR", os.path.join(BASE_DIR, "data"))
@@ -34,6 +34,10 @@ HISTORY_LOCK = threading.Lock()
 DATA_LOCK = threading.Lock()
 DEVICE_LOCKS = {}
 DEVICE_LOCKS_LOCK = threading.Lock()
+LAST_ONLINE = {}
+LAST_ONLINE_LOCK = threading.Lock()
+AUTO_SCAN_INTERVAL = 300.0
+AUTO_SCAN_WAIT = 30.0
 MAX_BODY = 1024 * 1024 * 6
 try:
     SAMPLE_SECONDS = int(float(os.environ.get("TUYA_SAMPLE_SECONDS", "60")))
@@ -678,6 +682,60 @@ def recorder_loop():
         time.sleep(wait)
 
 
+def auto_discover_loop():
+    last_scan = 0.0
+    while True:
+        time.sleep(AUTO_SCAN_WAIT)
+        try:
+            devices = load_devices()
+            if not devices:
+                continue
+            now = time.time()
+            if now - last_scan < AUTO_SCAN_INTERVAL:
+                continue
+            offline = []
+            with LAST_ONLINE_LOCK:
+                for d in devices:
+                    if LAST_ONLINE.get(d["id"]) is False:
+                        offline.append(d["id"])
+            if not offline:
+                continue
+            last_scan = now
+            found = tuya_proto.discover(seconds=4, sweep=True)
+            by_id = {}
+            for r in found:
+                gw = r.get("gw_id")
+                if gw and r.get("ip"):
+                    by_id[gw] = r
+            if not by_id:
+                continue
+            changed = []
+            with DATA_LOCK:
+                devs = load_devices()
+                for d in devs:
+                    if d["id"] not in offline:
+                        continue
+                    r = by_id.get(d["id"])
+                    if not r:
+                        continue
+                    if r["ip"] and r["ip"] != d.get("ip"):
+                        old_ip = d.get("ip")
+                        d["ip"] = r["ip"]
+                        ver = r.get("version")
+                        if ver in ("3.4", "3.5"):
+                            d["version"] = ver
+                        d["ip_notice"] = True
+                        changed.append(d["id"])
+                        print("Auto-aktualizacja IP %s: %s -> %s" % (d["id"], old_ip, r["ip"]))
+                if changed:
+                    save_devices(devs)
+                    with LAST_ONLINE_LOCK:
+                        for cid in changed:
+                            LAST_ONLINE.pop(cid, None)
+        except Exception:
+            pass
+
+
 def flusher_loop():
     last_clean = 0.0
     while True:
@@ -751,6 +809,7 @@ def query_device(dev):
         "id": dev["id"], "name": dev["name"], "ip": dev["ip"],
         "version": dev["version"], "dp": dev["dp"],
         "online": False, "on": None, "dps": None, "energy": None, "error": None,
+        "ip_notice": bool(dev.get("ip_notice")),
     }
     try:
         version = float(dev["version"])
@@ -773,6 +832,8 @@ def query_device(dev):
         base["energy"] = en
     except Exception as e:
         base["error"] = str(e)
+    with LAST_ONLINE_LOCK:
+        LAST_ONLINE[dev["id"]] = bool(base["online"])
     return base
 
 
@@ -1137,6 +1198,22 @@ class Handler(BaseHTTPRequestHandler):
                         return
                     self._json(200, {"ok": True, "result": out})
                     return
+                if action == "ack-ip":
+                    with DATA_LOCK:
+                        devs = load_devices()
+                        found_dev = None
+                        for d in devs:
+                            if d["id"] == dev_id:
+                                d.pop("ip_notice", None)
+                                found_dev = d
+                                break
+                        if found_dev is not None:
+                            save_devices(devs)
+                    if found_dev is None:
+                        self._json(404, {"ok": False, "error": "nie ma takiego urzadzenia"})
+                        return
+                    self._json(200, {"ok": True})
+                    return
                 if action == "reset-energy":
                     with DATA_LOCK:
                         dev = None
@@ -1222,6 +1299,9 @@ def main():
     tf = threading.Thread(target=flusher_loop)
     tf.daemon = True
     tf.start()
+    ta = threading.Thread(target=auto_discover_loop)
+    ta.daemon = True
+    ta.start()
     ThreadedHTTPServer((host, port), Handler).serve_forever()
 
 

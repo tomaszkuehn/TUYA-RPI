@@ -165,7 +165,8 @@ button.gear:hover, button.gear.open { background: var(--accent); border-color: v
 }
 .dropdown button:hover { background: var(--panel2); }
 .dropdown button.active { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; }
-main { padding: 20px; max-width: 1400px; margin: 0 auto; }
+main { padding: 20px; margin: 0 auto; }
+#viewAdmin { max-width: 1400px; margin: 0 auto; }
 .toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
 button.act {
   background: var(--panel2);
@@ -214,6 +215,8 @@ button.act:disabled { opacity: 0.5; cursor: wait; }
   box-sizing: border-box;
 }
 #dashboard.dash-free .card .row { touch-action: none; }
+#dashboard.dash-responsive .tile-grip, #dashboard.dash-responsive .tile-resize { display: none !important; }
+#dashboard.dash-responsive .card .row { touch-action: pan-y; cursor: default; }
 #dashboard.dash-free .card.dragging {
   z-index: 40;
   box-shadow: 0 12px 30px rgba(0, 0, 0, .4);
@@ -264,6 +267,9 @@ button.act:disabled { opacity: 0.5; cursor: wait; }
 .badge.off { background: rgba(100,116,139,.2); color: #cbd5e1; }
 .badge.err { background: rgba(248,113,113,.12); color: var(--err); border-color: rgba(248,113,113,.4); }
 .badge.warn { background: rgba(251,191,36,.15); color: var(--warn); border-color: rgba(251,191,36,.4); }
+.ip-warn { color: var(--warn); cursor: pointer; font-size: 16px; line-height: 1; padding: 0 1px; user-select: none; font-weight: 700; }
+.ip-warn:hover { filter: brightness(1.2); }
+#ipTip { position: fixed; z-index: 300; background: var(--panel2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; font-size: 12px; box-shadow: 0 6px 18px rgba(0,0,0,.35); pointer-events: none; max-width: 240px; }
 button.power {
   width: auto;
   min-width: 170px;
@@ -640,10 +646,12 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
   var LAYOUT_KEY = 'tuyaPanelLayout_v1';
   var layout = { mode: 'free', rects: {} };
   var visualRects = {};
+  var responsiveLayout = false;
   var expandedBase = null;
   var suppressClick = false;
 
   function snap10(v) { return Math.round(Number(v) / 10) * 10; }
+  function floor10(v) { return Math.floor(Number(v) / 10) * 10; }
   function snapUp10(v) { return Math.ceil(Number(v) / 10) * 10; }
 
   function loadLayout() {
@@ -737,6 +745,23 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     return rects;
   }
 
+  function computeResponsiveRects(cards, W) {
+    var defaults = defaultRects(cards, W);
+    var res = {};
+    var placed = [];
+    cards.forEach(function (c) {
+      var src = defaults[c.key];
+      var r = { x: src.x, y: src.y, w: Math.min(src.w, W), h: src.h };
+      if (r.w < 100) r.w = 100;
+      if (r.h < 80) r.h = 80;
+      r.x = Math.max(0, r.x);
+      resolveRect(r, placed, W);
+      placed.push(r);
+      res[c.key] = r;
+    });
+    return res;
+  }
+
   function computeRects(cards, W) {
     var defaults = defaultRects(cards, W);
     var res = {};
@@ -744,10 +769,10 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     cards.forEach(function (c) {
       var src = layout.rects[c.key] || defaults[c.key];
       var r = { x: src.x, y: src.y, w: src.w, h: src.h };
-      if (r.w > W) r.w = Math.max(100, snap10(W));
+      if (r.w > W) r.w = Math.max(100, floor10(W));
       if (r.w < 100) r.w = 100;
       if (r.h < 80) r.h = 80;
-      if (r.x + r.w > W) r.x = Math.max(0, snap10(W - r.w));
+      if (r.x + r.w > W) r.x = Math.max(0, floor10(W - r.w));
       if (r.x < 0) r.x = 0;
       if (r.y < 0) r.y = 0;
       resolveRect(r, placed, W);
@@ -788,6 +813,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     if (layout.mode !== 'free') {
       dash.className = 'dash-list';
       lastDashW = 0;
+      responsiveLayout = false;
       expandedBase = null;
       cards.forEach(function (c) {
         c.el.classList.remove('expanded');
@@ -802,12 +828,18 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
       restoreScrollY(scrollY);
       return;
     }
-    dash.className = 'dash-free';
     expandedBase = null;
     cards.forEach(function (c) { c.el.classList.remove('expanded'); });
     var W = Math.max(220, Math.floor(dash.clientWidth || (dash.parentNode ? dash.parentNode.clientWidth : 0) || 600));
     lastDashW = W;
-    visualRects = computeRects(cards, W);
+    var neededW = 0;
+    cards.forEach(function (c) {
+      var sr = layout.rects[c.key];
+      if (sr && sr.x + sr.w > neededW) neededW = sr.x + sr.w;
+    });
+    responsiveLayout = neededW > W + 10;
+    dash.className = responsiveLayout ? 'dash-free dash-responsive' : 'dash-free';
+    visualRects = responsiveLayout ? computeResponsiveRects(cards, W) : computeRects(cards, W);
     cards.forEach(function (c) {
       var r = visualRects[c.key];
       c.el.style.left = r.x + 'px';
@@ -971,13 +1003,13 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
       var W = Math.max(220, Math.floor($('dashboard').clientWidth || 0));
       if (mode === 'move') {
         var nx = snap10(orig.x + dx), ny = snap10(orig.y + dy);
-        nx = Math.max(0, Math.min(snap10(W - cur.w), nx));
+        nx = Math.max(0, Math.min(Math.max(0, floor10(W - cur.w)), nx));
         if (ny < 0) ny = 0;
         if (!collides(nx, ny, cur.w, cur.h)) { cur.x = nx; cur.y = ny; }
         else if (!collides(nx, cur.y, cur.w, cur.h)) { cur.x = nx; }
         else if (!collides(cur.x, ny, cur.w, cur.h)) { cur.y = ny; }
       } else {
-        var nw = Math.max(100, Math.min(snap10(orig.w + dx), snap10(W - cur.x)));
+        var nw = Math.max(100, Math.min(snap10(orig.w + dx), Math.max(100, floor10(W - cur.x))));
         var nh = Math.max(80, snap10(orig.h + dy));
         if (nw < 100) nw = 100;
         if (nh < 80) nh = 80;
@@ -1107,7 +1139,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
       var ui = getUi(dev.id);
       html += '<div class="card device" data-id="' + esc(dev.id) + '">' +
         '<div class="row"><div class="name">' + esc(dev.name) + '</div>' +
-        '<span class="tile-tools"><span class="badge">…</span><span class="tile-grip" title="Przeciągnij kafelek">⠿</span></span></div>' +
+        '<span class="tile-tools"><span class="ip-warn" role="button" tabindex="0" hidden title="zaktualizowano po zmianie IP">⚠</span><span class="badge">…</span><span class="tile-grip" title="Przeciągnij kafelek">⠿</span></span></div>' +
         '<div class="ctlbar">' +
           '<span class="sumlink" role="button" tabindex="0">' + (ui.open ? 'Szczegóły ▴' : 'Szczegóły ▾') + '</span>' +
           '<button class="power" type="button"><span class="dot"></span><span class="ptxt">SPRAWDZAM…</span></button>' +
@@ -1161,11 +1193,23 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
           });
         }
         card.querySelector('.name').addEventListener('click', function () {
+          ackIpNotice(id);
           collapseDetails(id);
         });
+        var warnEl = card.querySelector('.ip-warn');
+        if (warnEl) {
+          warnEl.addEventListener('click', function (e) {
+            e.stopPropagation();
+            showIpTip(warnEl);
+          });
+          warnEl.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); showIpTip(warnEl); }
+          });
+        }
         card.querySelector('button.power').addEventListener('click', function () {
           var btn = this;
           if (toggling[id] || btn.disabled) return;
+          ackIpNotice(id);
           collapseAllDetails(id);
           collapseHeat();
           var now = Date.now();
@@ -1196,6 +1240,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
         });
         var sum = card.querySelector('.sumlink');
         function toggleMore() {
+          ackIpNotice(id);
           if (!ui.open) {
             collapseAllDetails(id);
             collapseHeat();
@@ -1223,6 +1268,38 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
       if (ui.open && ui.history) drawCharts(dev.id);
     });
     applyFreeLayout();
+  }
+
+  function ackIpNotice(id) {
+    var st = statusMap[id];
+    if (!st || !st.ip_notice) return;
+    st.ip_notice = false;
+    updateCards();
+    api('/api/devices/' + encodeURIComponent(id) + '/ack-ip', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+      .then(function () { return loadStatus(); })
+      .catch(function () {});
+  }
+
+  var ipTipTimer = null;
+  function showIpTip(anchor) {
+    var tip = document.getElementById('ipTip');
+    if (!tip) {
+      tip = document.createElement('div');
+      tip.id = 'ipTip';
+      tip.hidden = true;
+      document.body.appendChild(tip);
+    }
+    tip.textContent = 'zaktualizowano po zmianie ip';
+    tip.hidden = false;
+    var r = anchor.getBoundingClientRect();
+    var tw = tip.offsetWidth, th = tip.offsetHeight;
+    var left = Math.max(6, Math.min(window.innerWidth - tw - 6, r.left + r.width / 2 - tw / 2));
+    var top = r.bottom + 6;
+    if (top + th > window.innerHeight - 6) top = r.top - th - 6;
+    tip.style.left = Math.round(left) + 'px';
+    tip.style.top = Math.round(Math.max(6, top)) + 'px';
+    clearTimeout(ipTipTimer);
+    ipTipTimer = setTimeout(function () { tip.hidden = true; }, 4000);
   }
 
   function collapseDetails(id) {
@@ -1274,6 +1351,8 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
       } else {
         badge.textContent = 'ONLINE'; badge.className = 'badge online';
       }
+      var warnEl = card.querySelector('.ip-warn');
+      if (warnEl) warnEl.hidden = !(st && st.online && st.ip_notice);
       if (toggling[id]) {
         btn.className = 'power'; btn.disabled = true; ptxt.textContent = 'Przełączam…';
       } else if (!st || !st.online) {
@@ -2200,6 +2279,8 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
         $('btnMenu').classList.remove('open');
       }
     }
+    var tip = document.getElementById('ipTip');
+    if (tip && !tip.hidden && !(e.target.closest && e.target.closest('.ip-warn'))) tip.hidden = true;
   });
   $('appTitle').addEventListener('input', function () {
     if (this.value.length > 25) this.value = this.value.slice(0, 25);
@@ -2250,10 +2331,10 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     }
   }, true);
   $('dashboard').addEventListener('pointerdown', function (e) {
-    if (layout.mode !== 'free') return;
+    if (layout.mode !== 'free' || responsiveLayout) return;
     if (e.button !== undefined && e.button !== 0) return;
     var target = e.target;
-    if (target.closest('button, a, input, select, textarea, canvas, .sumlink, label')) return;
+      if (target.closest('button, a, input, select, textarea, canvas, .sumlink, label, .ip-warn')) return;
     var card = target.closest('.card');
     if (!card) return;
     var key = cardLayoutKey(card);
