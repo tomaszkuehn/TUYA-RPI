@@ -276,7 +276,22 @@ button.act:disabled { opacity: 0.5; cursor: wait; }
 .subtab { padding: 9px 18px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel2-a); color: var(--text); cursor: pointer; font-size: 14px; font-weight: 600; }
 .subtab:hover { border-color: var(--accent); color: var(--accent); }
 .subtab.active { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
-.avail-chart { width: 144px; height: 28px; display: inline-block; vertical-align: middle; }
+.avail-chart { width: 144px; height: 28px; display: inline-block; vertical-align: middle; cursor: pointer; }
+.avail-chart:hover { filter: brightness(1.25); }
+.modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: 400; display: flex; align-items: center; justify-content: center; padding: 16px; }
+.modal-box { background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; width: min(860px, 96vw); max-height: 92vh; overflow: auto; box-shadow: 0 20px 60px rgba(0,0,0,.5); }
+.modal-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; }
+.modal-head h2 { margin: 0; }
+.modal-close { background: transparent; border: 1px solid var(--border); color: var(--text); border-radius: 8px; padding: 5px 11px; cursor: pointer; font-size: 16px; }
+.modal-close:hover { border-color: var(--accent); color: var(--accent); }
+.bigchart-wrap { margin-top: 14px; }
+.bigchart-title { font-size: 14px; font-weight: 600; margin-bottom: 6px; color: var(--accent); }
+.bigchart { width: 100%; height: 190px; display: block; }
+.bigchart-stats { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 6px; font-size: 13px; color: var(--muted); }
+.bigchart-stats b { color: var(--text); }
+.bigchart-table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 12px; }
+.bigchart-table th, .bigchart-table td { padding: 4px 6px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }
+.bigchart-table td.num, .bigchart-table th.num { text-align: right; }
 .avail-cell { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .mon-disabled { color: var(--muted); font-style: italic; }
 #ipTip { position: fixed; z-index: 300; background: var(--panel2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; font-size: 12px; box-shadow: 0 6px 18px rgba(0,0,0,.35); pointer-events: none; max-width: 240px; }
@@ -507,8 +522,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
 
   <section id="viewMonitor" hidden>
     <div class="card">
-      <h2>Monitorowanie urządzeń</h2>
-      <p class="muted">Kontrola IP (ping / TCP port) wykonywana jest automatycznie co 5 minut: jeden ping, przy braku odpowiedzi drugi po 30 s, a jeśli nadal brak odpowiedzi — status <b>NIEDOSTĘPNE</b>. Dla urządzeń Tuya dodatkowo: <b>otrzymywanie danych/pomiarów</b> (świeżość ostatniej próbki historii względem interwału próbkowania × 3, min. 180 s). Sposób monitorowania (IP / dane) i urządzenia monitorowane wyłącznie po IP konfigurujesz w <b>Ustawienia → Urządzenia</b>.</p>
+      <h2>Monitoring</h2>
       <div class="toolbar" style="margin-bottom:10px">
         <button id="btnMonitorRefresh" class="act primary" type="button">Sprawdź teraz</button>
         <span id="monitorInfo" class="muted"></span>
@@ -1291,7 +1305,237 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     return '<div class="avail-cell"><canvas class="avail-chart" data-avail="' + idx + '"></canvas><span class="muted">' + esc(label) + '</span></div>';
   }
 
+  function drawLatencyChart(canvas, lat) {
+    if (!canvas || !lat) return;
+    var dpr = window.devicePixelRatio || 1;
+    var cw = 144, ch = 28;
+    canvas.width = Math.round(cw * dpr);
+    canvas.height = Math.round(ch * dpr);
+    canvas.style.width = cw + 'px';
+    canvas.style.height = ch + 'px';
+    var ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, cw, ch);
+    var buckets = lat.buckets || [];
+    var n = buckets.length || 24;
+    var maxV = 0;
+    for (var i = 0; i < n; i++) {
+      if (buckets[i] !== null && buckets[i] !== undefined && buckets[i] > maxV) maxV = buckets[i];
+    }
+    if (maxV <= 0) maxV = 1;
+    var gap = 1;
+    var bw = (cw - gap * (n - 1)) / n;
+    for (var j = 0; j < n; j++) {
+      var v = buckets[j];
+      var x = j * (bw + gap);
+      if (v === null || v === undefined) {
+        ctx.fillStyle = 'rgba(100,116,139,.22)';
+        ctx.fillRect(x, ch - 3, bw, 3);
+      } else {
+        var h = Math.max(3, Math.round(ch * v / maxV));
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillRect(x, ch - h, bw, h);
+      }
+    }
+  }
+
+  function latencyCellHtml(r, idx) {
+    var l = r.latency;
+    if (!l) return '<span class="muted">—</span>';
+    if (!l.checks) return '<span class="muted">brak danych</span>';
+    var label = (l.avg_ms !== null && l.avg_ms !== undefined) ? (l.avg_ms + ' ms') : '—';
+    return '<div class="avail-cell"><canvas class="avail-chart" data-lat="' + idx + '"></canvas><span class="muted">' + esc(label) + '</span></div>';
+  }
+
   var monitorAvailData = {};
+  var monitorLatData = {};
+  var monitorRowInfo = {};
+
+  function drawBigAvailChart(canvas, avail) {
+    if (!canvas || !avail) return;
+    var dpr = window.devicePixelRatio || 1;
+    var cw = canvas.clientWidth || 760, ch = 190;
+    canvas.width = Math.round(cw * dpr);
+    canvas.height = Math.round(ch * dpr);
+    var ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, cw, ch);
+    var padL = 38, padR = 10, padT = 10, padB = 24;
+    var w = cw - padL - padR, h = ch - padT - padB;
+    var buckets = avail.buckets || [];
+    var n = buckets.length || 24;
+    var gap = 2;
+    var bw = (w - gap * (n - 1)) / n;
+    ctx.strokeStyle = C_GRID || 'rgba(100,116,139,.3)';
+    ctx.lineWidth = 1;
+    ctx.font = '10px sans-serif';
+    ctx.fillStyle = C_AXIS || '#94a3b8';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    for (var g = 0; g <= 100; g += 25) {
+      var y = padT + h - (g / 100) * h;
+      ctx.beginPath();
+      ctx.moveTo(padL, y);
+      ctx.lineTo(padL + w, y);
+      ctx.stroke();
+      ctx.fillText(g + '%', padL - 5, y);
+    }
+    var now = Math.floor(Date.now() / 3600000) * 3600;
+    var start = now - 23 * 3600;
+    for (var i = 0; i < n; i++) {
+      var b = buckets[i];
+      var x = padL + i * (bw + gap);
+      if (b === null || b === undefined) {
+        ctx.fillStyle = 'rgba(100,116,139,.25)';
+        ctx.fillRect(x, padT + h - 3, bw, 3);
+      } else {
+        var bh = Math.max(2, (b / 100) * h);
+        if (b >= 100) ctx.fillStyle = '#22c55e';
+        else if (b <= 0) ctx.fillStyle = '#ef4444';
+        else ctx.fillStyle = '#f59e0b';
+        ctx.fillRect(x, padT + h - bh, bw, bh);
+      }
+      if (i % 3 === 0) {
+        var dt = new Date((start + i * 3600) * 1000);
+        ctx.fillStyle = C_AXIS || '#94a3b8';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'top';
+        ctx.fillText(pad2(dt.getHours()) + ':00', x + bw / 2, padT + h + 5);
+      }
+    }
+  }
+
+  function drawBigLatencyChart(canvas, lat) {
+    if (!canvas || !lat) return;
+    var dpr = window.devicePixelRatio || 1;
+    var cw = canvas.clientWidth || 760, ch = 190;
+    canvas.width = Math.round(cw * dpr);
+    canvas.height = Math.round(ch * dpr);
+    var ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, cw, ch);
+    var padL = 46, padR = 10, padT = 10, padB = 24;
+    var w = cw - padL - padR, h = ch - padT - padB;
+    var buckets = lat.buckets || [];
+    var n = buckets.length || 24;
+    var maxV = lat.max_ms || 0;
+    for (var i = 0; i < n; i++) {
+      if (buckets[i] !== null && buckets[i] !== undefined && buckets[i] > maxV) maxV = buckets[i];
+    }
+    if (maxV <= 0) maxV = 1;
+    maxV = maxV * 1.15;
+    ctx.strokeStyle = C_GRID || 'rgba(100,116,139,.3)';
+    ctx.lineWidth = 1;
+    ctx.font = '10px sans-serif';
+    ctx.fillStyle = C_AXIS || '#94a3b8';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    for (var g = 0; g <= 4; g++) {
+      var val = maxV * g / 4;
+      var y = padT + h - (g / 4) * h;
+      ctx.beginPath();
+      ctx.moveTo(padL, y);
+      ctx.lineTo(padL + w, y);
+      ctx.stroke();
+      ctx.fillText(val.toFixed(val < 10 ? 1 : 0) + ' ms', padL - 5, y);
+    }
+    ctx.beginPath();
+    var started = false;
+    for (var k = 0; k < n; k++) {
+      var v = buckets[k];
+      if (v === null || v === undefined) { started = false; continue; }
+      var x = padL + (k + 0.5) * (w / n);
+      var yy = padT + h - (v / maxV) * h;
+      if (!started) { ctx.moveTo(x, yy); started = true; }
+      else ctx.lineTo(x, yy);
+    }
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    for (var j = 0; j < n; j++) {
+      var vv = buckets[j];
+      var xx = padL + (j + 0.5) * (w / n);
+      if (vv !== null && vv !== undefined) {
+        var y2 = padT + h - (vv / maxV) * h;
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath();
+        ctx.arc(xx, y2, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    var now = Math.floor(Date.now() / 3600000) * 3600;
+    var start = now - 23 * 3600;
+    for (var m = 0; m < n; m += 3) {
+      var dt = new Date((start + m * 3600) * 1000);
+      ctx.fillStyle = C_AXIS || '#94a3b8';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      ctx.fillText(pad2(dt.getHours()) + ':00', padL + (m + 0.5) * (w / n), padT + h + 5);
+    }
+  }
+
+  function closeMonitorModal() {
+    var ov = $('monitorModal');
+    if (ov) ov.parentNode.removeChild(ov);
+  }
+
+  function openMonitorChart(aid) {
+    var info = monitorRowInfo[aid] || { name: aid, ip: '' };
+    var avail = monitorAvailData[aid];
+    var lat = monitorLatData[aid];
+    closeMonitorModal();
+    var ov = document.createElement('div');
+    ov.id = 'monitorModal';
+    ov.className = 'modal-overlay';
+    var pctTxt = avail && avail.pct !== null && avail.pct !== undefined ? avail.pct + '%' : '—';
+    var okCount = avail && avail.ok_count !== undefined ? avail.ok_count : null;
+    var checks = avail && avail.checks !== undefined ? avail.checks : null;
+    var latAvg = lat && lat.avg_ms !== null && lat.avg_ms !== undefined ? lat.avg_ms + ' ms' : '—';
+    var latMin = lat && lat.min_ms !== null && lat.min_ms !== undefined ? lat.min_ms + ' ms' : '—';
+    var latMax = lat && lat.max_ms !== null && lat.max_ms !== undefined ? lat.max_ms + ' ms' : '—';
+    var html = '<div class="modal-box">' +
+      '<div class="modal-head"><h2>' + esc(info.name) + (info.ip ? ' <span class="muted mono" style="font-size:13px">' + esc(info.ip) + '</span>' : '') + '</h2>' +
+      '<button class="modal-close" id="monitorModalClose" type="button">✕</button></div>' +
+      '<div class="muted">' + esc(info.method || '') + '</div>' +
+      '<div class="bigchart-wrap"><div class="bigchart-title">Dostępność — ostatnie 24 h</div>' +
+      '<canvas id="bigAvail" class="bigchart"></canvas>' +
+      '<div class="bigchart-stats">Dostępność: <b>' + esc(pctTxt) + '</b>' +
+      (checks !== null ? '<span>Testy: <b>' + esc(checks) + '</b></span>' : '') +
+      (okCount !== null ? '<span>Udane: <b>' + esc(okCount) + '</b></span>' : '') +
+      '</div></div>' +
+      '<div class="bigchart-wrap"><div class="bigchart-title">Średni czas odpowiedzi — ostatnie 24 h</div>' +
+      '<canvas id="bigLat" class="bigchart"></canvas>' +
+      '<div class="bigchart-stats">Średnia: <b>' + esc(latAvg) + '</b><span>Min: <b>' + esc(latMin) + '</b></span><span>Max: <b>' + esc(latMax) + '</b></span>' +
+      (lat && lat.checks !== undefined ? '<span>Pomiary: <b>' + esc(lat.checks) + '</b></span>' : '') +
+      '</div></div>';
+    if (avail && avail.buckets) {
+      html += '<div class="bigchart-wrap"><div class="bigchart-title">Szczegóły godzinowe</div>' +
+        '<table class="bigchart-table"><thead><tr><th>Godzina</th><th class="num">Dostępność</th><th class="num">Testy</th><th class="num">Śr. czas [ms]</th><th class="num">Pomiary</th></tr></thead><tbody>';
+      var now = Math.floor(Date.now() / 3600000) * 3600;
+      var start = now - 23 * 3600;
+      for (var i = 0; i < avail.buckets.length; i++) {
+        var dt = new Date((start + i * 3600) * 1000);
+        var av = avail.buckets[i];
+        var avTxt = av === null || av === undefined ? '—' : av + '%';
+        var cnt = avail.counts && avail.counts[i] !== undefined ? avail.counts[i] : '—';
+        var lv = lat && lat.buckets ? lat.buckets[i] : null;
+        var lvTxt = lv === null || lv === undefined ? '—' : lv;
+        var lc = lat && lat.counts && lat.counts[i] !== undefined ? lat.counts[i] : '—';
+        if (av === null && lv === null) continue;
+        html += '<tr><td class="mono">' + pad2(dt.getHours()) + ':00–' + pad2((dt.getHours() + 1) % 24) + ':00</td>' +
+          '<td class="num">' + esc(avTxt) + '</td><td class="num">' + esc(cnt) + '</td>' +
+          '<td class="num">' + esc(lvTxt) + '</td><td class="num">' + esc(lc) + '</td></tr>';
+      }
+      html += '</tbody></table></div>';
+    }
+    html += '</div>';
+    ov.innerHTML = html;
+    document.body.appendChild(ov);
+    ov.addEventListener('click', function (e) { if (e.target === ov) closeMonitorModal(); });
+    $('monitorModalClose').addEventListener('click', closeMonitorModal);
+    drawBigAvailChart($('bigAvail'), avail);
+    drawBigLatencyChart($('bigLat'), lat);
+  }
 
   function renderMonitor(j) {
     var list = (j && j.devices) || [];
@@ -1301,10 +1545,12 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
       return;
     }
     monitorAvailData = {};
+    monitorLatData = {};
+    monitorRowInfo = {};
     var html = '';
     if (list.length) {
       html += '<div class="tablewrap"><table><thead><tr>' +
-        '<th>Urządzenie Tuya</th><th>IP</th><th>1. Komunikacja z IP</th><th>2. Dane / pomiary</th><th>Ostatni pomiar</th><th>Dostępność 24 h</th><th>Odczyt</th>' +
+        '<th>Urządzenie Tuya</th><th>IP</th><th>1. Komunikacja z IP</th><th>2. Dane / pomiary</th><th>Ostatni pomiar</th><th>Dostępność 24 h</th><th>Czas odpowiedzi 24 h</th><th>Odczyt</th>' +
         '</tr></thead><tbody>';
       list.forEach(function (r, idx) {
         var ipCell;
@@ -1331,6 +1577,8 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
         }
         var aid = 't' + idx;
         monitorAvailData[aid] = r.avail || null;
+        monitorLatData[aid] = r.latency || null;
+        monitorRowInfo[aid] = { name: r.name, ip: r.ip || '', method: 'Urządzenie Tuya — monitorowanie IP' + (r.monitor_data !== false ? ' + dane/pomiary' : '') };
         html += '<tr>' +
           '<td><b>' + esc(r.name) + '</b></td>' +
           '<td class="mono">' + esc(r.ip || '—') + '</td>' +
@@ -1338,6 +1586,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
           '<td>' + dataCell + '</td>' +
           '<td>' + (r.monitor_data === false ? '—' : (r.last_sample_ts ? esc(fmtAge(r.sample_age_seconds)) + ' temu' : '—')) + '</td>' +
           '<td>' + availCellHtml(r, aid) + '</td>' +
+          '<td>' + latencyCellHtml(r, aid) + '</td>' +
           '<td>' + readCell + '</td>' +
           '</tr>';
       });
@@ -1346,19 +1595,22 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     if (manual.length) {
       html += '<h2 style="margin-top:20px">Urządzenia monitorowane tylko po IP</h2>' +
         '<div class="tablewrap"><table><thead><tr>' +
-        '<th>Urządzenie</th><th>IP / host</th><th>Sposób monitorowania</th><th>Wynik</th><th>Dostępność 24 h</th>' +
+        '<th>Urządzenie</th><th>IP / host</th><th>Sposób monitorowania</th><th>Wynik</th><th>Dostępność 24 h</th><th>Czas odpowiedzi 24 h</th>' +
         '</tr></thead><tbody>';
       manual.forEach(function (r, idx) {
         var how = r.method === 'tcp' ? ('TCP port ' + esc(r.port || 80)) : 'Ping (ICMP)';
         var res = ipResultCell(r, j);
         var aid = 'm' + idx;
         monitorAvailData[aid] = r.avail || null;
+        monitorLatData[aid] = r.latency || null;
+        monitorRowInfo[aid] = { name: r.name, ip: r.ip || '', method: 'Monitorowanie tylko po IP — ' + (r.method === 'tcp' ? ('TCP port ' + (r.port || 80)) : 'Ping (ICMP)') };
         html += '<tr>' +
           '<td><b>' + esc(r.name) + '</b></td>' +
           '<td class="mono">' + esc(r.ip || '—') + '</td>' +
           '<td>' + how + '</td>' +
           '<td>' + res + '</td>' +
           '<td>' + availCellHtml(r, aid) + '</td>' +
+          '<td>' + latencyCellHtml(r, aid) + '</td>' +
           '</tr>';
       });
       html += '</tbody></table></div>';
@@ -1370,6 +1622,20 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     for (var i = 0; i < canv.length; i++) {
       var key = canv[i].getAttribute('data-avail');
       drawAvailChart(canv[i], monitorAvailData[key]);
+    }
+    var lcanv = $('monitorResults').querySelectorAll('canvas[data-lat]');
+    for (var j = 0; j < lcanv.length; j++) {
+      var lkey = lcanv[j].getAttribute('data-lat');
+      drawLatencyChart(lcanv[j], monitorLatData[lkey]);
+    }
+    var allCanv = $('monitorResults').querySelectorAll('canvas[data-avail], canvas[data-lat]');
+    for (var k = 0; k < allCanv.length; k++) {
+      (function (cv) {
+        cv.addEventListener('click', function () {
+          var id = cv.getAttribute('data-avail') || cv.getAttribute('data-lat');
+          openMonitorChart(id);
+        });
+      })(allCanv[k]);
     }
   }
 
@@ -2697,6 +2963,9 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     var d = $('menuDrop');
     d.hidden = !d.hidden;
     this.classList.toggle('open', !d.hidden);
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') closeMonitorModal();
   });
   document.addEventListener('click', function (e) {
     var d = $('menuDrop');

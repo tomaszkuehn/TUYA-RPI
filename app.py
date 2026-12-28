@@ -22,7 +22,7 @@ except ImportError:
 import tuya_proto
 from tuya_proto import TuyaClient, TuyaError, energy_from_dps
 
-VERSION = "0.3.0"
+VERSION = "0.3.2"
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(BASE_DIR, "web")
 DATA_DIR = os.environ.get("TUYA_DATA_DIR", os.path.join(BASE_DIR, "data"))
@@ -943,16 +943,19 @@ def tcp_probe(ip, port=6668, timeout=2.0):
     return ok, int(round((time.time() - t0) * 1000.0)), err
 
 
-def ping_probe(ip, timeout=2.0):
+def ping_probe(ip, timeout=2.0, count=1):
     t0 = time.time()
     ok = False
     err = ""
     ms = None
     try:
         wait_sec = str(int(max(1, round(timeout))))
-        proc = subprocess.Popen(["ping", "-c", "1", "-W", wait_sec, ip], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        cmd = ["ping", "-c", str(int(count)), "-W", wait_sec, ip]
+        if count > 1:
+            cmd = ["ping", "-c", str(int(count)), "-i", "0.2", "-W", wait_sec, ip]
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         try:
-            out, _ = proc.communicate(timeout=timeout + 2.0)
+            out, _ = proc.communicate(timeout=timeout * count + 3.0)
         except subprocess.TimeoutExpired:
             proc.kill()
             proc.communicate()
@@ -961,16 +964,20 @@ def ping_probe(ip, timeout=2.0):
         text = out.decode("utf-8", "replace")
         if proc.returncode == 0:
             ok = True
-            m = re.search(r"time[=<]\s*([0-9.]+)\s*ms", text)
+            m = re.search(r"rtt min/avg/max/mdev\s*=\s*[0-9.]+/([0-9.]+)/", text)
             if m:
                 ms = float(m.group(1))
+            else:
+                m = re.search(r"time[=<]\s*([0-9.]+)\s*ms", text)
+                if m:
+                    ms = float(m.group(1))
         elif not err:
             err = "brak odpowiedzi na ping"
     except Exception as e:
         err = str(e) or type(e).__name__
     if ms is None:
         ms = (time.time() - t0) * 1000.0
-    return ok, int(round(ms)), err
+    return ok, round(ms, 1) if count > 1 else int(round(ms)), err
 
 
 def load_monitor_history():
@@ -992,7 +999,12 @@ def load_monitor_history():
                     ts = rec.get("ts")
                     if not isinstance(ts, (int, float)) or int(ts) < cutoff:
                         continue
-                    items.append({"ts": int(ts), "key": str(rec.get("key") or ""), "kind": str(rec.get("kind") or "ip"), "ok": 1 if rec.get("ok") else 0})
+                    ms = rec.get("ms")
+                    try:
+                        ms = round(float(ms), 1) if ms is not None else None
+                    except Exception:
+                        ms = None
+                    items.append({"ts": int(ts), "key": str(rec.get("key") or ""), "kind": str(rec.get("kind") or "ip"), "ok": 1 if rec.get("ok") else 0, "ms": ms})
     except Exception:
         items = []
     with MONITOR_HIST_LOCK:
@@ -1000,12 +1012,18 @@ def load_monitor_history():
         MONITOR_HIST.extend(items)
 
 
-def record_monitor_result(key, kind, ok):
+def record_monitor_result(key, kind, ok, ms=None):
     if not key or not kind:
         return
     now = int(time.time())
     rec = {"ts": now, "key": key, "kind": kind, "ok": 1 if ok else 0}
+    if ms is not None:
+        try:
+            rec["ms"] = round(float(ms), 1)
+        except Exception:
+            pass
     line = json.dumps(rec, separators=(",", ":"))
+
     cutoff = now - MONITOR_HIST_DAYS * 86400
     with MONITOR_HIST_LOCK:
         MONITOR_HIST.append(rec)
@@ -1066,6 +1084,69 @@ def availability_buckets(key, kind, hours=24, buckets=24):
         "buckets": out,
         "pct": int(round(100.0 * okc / tot)) if tot else None,
         "checks": tot,
+        "ok_count": okc,
+        "counts": totals,
+        "kind": kind,
+    }
+
+
+def latency_buckets(key, kind, hours=24, buckets=24):
+    now = int(time.time())
+    start = now - hours * 3600
+    step = (hours * 3600.0) / float(buckets)
+    sums = [0.0] * buckets
+    counts = [0] * buckets
+    with MONITOR_HIST_LOCK:
+        items = list(MONITOR_HIST)
+    for x in items:
+        if x.get("key") != key or x.get("kind") != kind:
+            continue
+        ms = x.get("ms")
+        if ms is None:
+            continue
+        ts = x.get("ts", 0)
+        if ts < start or ts > now + step:
+            continue
+        idx = int((ts - start) / step)
+        if idx < 0:
+            idx = 0
+        if idx >= buckets:
+            idx = buckets - 1
+        sums[idx] += float(ms)
+        counts[idx] += 1
+    out = []
+    total_sum = 0.0
+    total_cnt = 0
+    min_ms = None
+    max_ms = None
+    for i in range(buckets):
+        if counts[i] <= 0:
+            out.append(None)
+        else:
+            out.append(round(sums[i] / counts[i], 1))
+        total_sum += sums[i]
+        total_cnt += counts[i]
+    for x in items:
+        if x.get("key") != key or x.get("kind") != kind:
+            continue
+        ms = x.get("ms")
+        if ms is None:
+            continue
+        ts = x.get("ts", 0)
+        if ts < start or ts > now + step:
+            continue
+        ms = float(ms)
+        if min_ms is None or ms < min_ms:
+            min_ms = ms
+        if max_ms is None or ms > max_ms:
+            max_ms = ms
+    return {
+        "buckets": out,
+        "avg_ms": round(total_sum / total_cnt, 1) if total_cnt else None,
+        "min_ms": round(min_ms, 1) if min_ms is not None else None,
+        "max_ms": round(max_ms, 1) if max_ms is not None else None,
+        "checks": total_cnt,
+        "counts": counts,
         "kind": kind,
     }
 
@@ -1184,8 +1265,10 @@ def monitor_all(devices):
         mon_ip, mon_data = dev_monitor_flags(d)
         kind = "ip" if mon_ip else ("data" if mon_data else None)
         res["avail"] = availability_buckets("dev:" + d["id"], kind) if kind else None
+        res["latency"] = latency_buckets("dev:" + d["id"], kind) if kind else None
     for m, res in zip(manual, manual_res):
         res["avail"] = availability_buckets("mon:" + str(m.get("id") or ""), "ip")
+        res["latency"] = latency_buckets("mon:" + str(m.get("id") or ""), "ip")
     return tuya_res, manual_res
 
 
@@ -1207,10 +1290,12 @@ def ip_monitor_targets():
     return out
 
 
-def ip_probe_target(t):
+def ip_probe_target(t, attempt=0):
     if t.get("method") == "tcp":
         return tcp_probe(t["ip"], int(t.get("port") or 80), 2.0)
-    return ping_probe(t["ip"], 2.0)
+    if attempt == 0:
+        return ping_probe(t["ip"], 2.0, 5)
+    return ping_probe(t["ip"], 2.0, 1)
 
 
 def ip_monitor_loop():
@@ -1249,7 +1334,7 @@ def ip_monitor_loop():
                         st["next_at"] = None
                         due.append((k, t, st.get("attempts", 0)))
             for k, t, attempt in due:
-                ok, ms, err = ip_probe_target(t)
+                ok, ms, err = ip_probe_target(t, attempt)
                 with IP_MONITOR_LOCK:
                     st = IP_MONITOR_STATE.get(k)
                     if not st:
@@ -1262,7 +1347,7 @@ def ip_monitor_loop():
                         st["error"] = None
                         st["state"] = "ok"
                         st["next_at"] = None
-                        record_monitor_result(k, "ip", True)
+                        record_monitor_result(k, "ip", True, ms)
                     elif attempt == 0:
                         st["ok"] = None
                         st["error"] = "brak odpowiedzi - ponowna próba za 30 s"
