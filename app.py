@@ -22,7 +22,7 @@ except ImportError:
 import tuya_proto
 from tuya_proto import TuyaClient, TuyaError, energy_from_dps
 
-VERSION = "0.3.2"
+VERSION = "0.3.3"
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(BASE_DIR, "web")
 DATA_DIR = os.environ.get("TUYA_DATA_DIR", os.path.join(BASE_DIR, "data"))
@@ -683,7 +683,7 @@ def recorder_loop():
                         if st.get("online"):
                             record_sample(dev["id"], st)
                         mon_ip, mon_data = dev_monitor_flags(dev)
-                        if mon_data:
+                        if dev_monitor_enabled(dev) and mon_data:
                             ok_data = bool(st.get("online") and isinstance(st.get("energy"), dict))
                             record_monitor_result("dev:" + dev["id"], "data", ok_data)
                     except Exception:
@@ -788,6 +788,7 @@ def normalize_device(raw):
         return bool(v)
     d["monitor_ip"] = _flag(raw.get("monitor_ip"))
     d["monitor_data"] = _flag(raw.get("monitor_data"))
+    d["monitor_enabled"] = _flag(raw.get("monitor_enabled"))
     d["id"] = str(raw.get("device_id") or raw.get("id") or raw.get("gwId") or "").strip()
     d["key"] = str(raw.get("key") or raw.get("local_key") or "").strip()
     d["ip"] = str(raw.get("ip") or raw.get("address") or "").strip()
@@ -921,13 +922,32 @@ def normalize_monitor(raw):
     mid = str(raw.get("id") or "").strip() or ("mon-" + uuid.uuid4().hex[:10])
     if len(mid) > 64 or not re.match(r"^[0-9A-Za-z_.\-]+$", mid):
         raise ValueError("nieprawidlowy identyfikator monitora")
+    def _flag(v):
+        if v is None:
+            return True
+        if isinstance(v, bool):
+            return v
+        if isinstance(v, str):
+            return v.strip().lower() not in ("0", "false", "no", "off", "")
+        return bool(v)
     return {
         "id": mid,
         "name": name or ip,
         "ip": ip,
         "method": method,
         "port": port,
+        "enabled": _flag(raw.get("enabled")),
     }
+
+
+def _bool_flag(v, default=True):
+    if v is None:
+        return default
+    if isinstance(v, bool):
+        return v
+    if isinstance(v, str):
+        return v.strip().lower() not in ("0", "false", "no", "off", "")
+    return bool(v)
 
 
 def tcp_probe(ip, port=6668, timeout=2.0):
@@ -1166,20 +1186,20 @@ def ip_state_for(key):
 
 
 def dev_monitor_flags(dev):
-    def _flag(v):
-        if v is None:
-            return True
-        if isinstance(v, bool):
-            return v
-        if isinstance(v, str):
-            return v.strip().lower() not in ("0", "false", "no", "off", "")
-        return bool(v)
-    return _flag(dev.get("monitor_ip")), _flag(dev.get("monitor_data"))
+    return _bool_flag(dev.get("monitor_ip")), _bool_flag(dev.get("monitor_data"))
+
+
+def dev_monitor_enabled(dev):
+    return _bool_flag(dev.get("monitor_enabled"))
 
 
 def monitor_one(dev, sample_seconds):
     ip = dev.get("ip") or ""
+    mon_enabled = dev_monitor_enabled(dev)
     mon_ip, mon_data = dev_monitor_flags(dev)
+    if not mon_enabled:
+        mon_ip = False
+        mon_data = False
     if mon_ip:
         ipst = ip_state_for("dev:" + dev["id"])
     else:
@@ -1206,6 +1226,7 @@ def monitor_one(dev, sample_seconds):
         "id": dev["id"],
         "name": dev.get("name") or dev["id"],
         "ip": ip,
+        "monitor_enabled": mon_enabled,
         "monitor_ip": mon_ip,
         "monitor_data": mon_data,
         "ip_ok": ipst.get("ip_ok"),
@@ -1231,8 +1252,12 @@ def monitor_manual_one(mon):
     ip = mon.get("ip") or ""
     method = mon.get("method") or "ping"
     port = mon.get("port")
-    ipst = ip_state_for("mon:" + str(mon.get("id") or ""))
-    if not ip:
+    enabled = _bool_flag(mon.get("enabled"))
+    if enabled:
+        ipst = ip_state_for("mon:" + str(mon.get("id") or ""))
+    else:
+        ipst = {"ip_ok": None, "ip_ms": None, "ip_error": None, "ip_state": "disabled", "ip_checked_at": None}
+    if not ip and enabled:
         ipst = {"ip_ok": False, "ip_ms": 0, "ip_error": "brak adresu IP", "ip_state": "fail", "ip_checked_at": None}
     return {
         "id": mon.get("id"),
@@ -1240,6 +1265,7 @@ def monitor_manual_one(mon):
         "ip": ip,
         "method": method,
         "port": port,
+        "enabled": enabled,
         "ip_ok": ipst.get("ip_ok"),
         "ip_ms": ipst.get("ip_ms"),
         "ip_error": ipst.get("ip_error"),
@@ -1263,12 +1289,14 @@ def monitor_all(devices):
             manual_res.append(f.result())
     for d, res in zip(devices, tuya_res):
         mon_ip, mon_data = dev_monitor_flags(d)
+        enabled = dev_monitor_enabled(d)
         kind = "ip" if mon_ip else ("data" if mon_data else None)
-        res["avail"] = availability_buckets("dev:" + d["id"], kind) if kind else None
-        res["latency"] = latency_buckets("dev:" + d["id"], kind) if kind else None
+        res["avail"] = availability_buckets("dev:" + d["id"], kind) if (enabled and kind) else None
+        res["latency"] = latency_buckets("dev:" + d["id"], kind) if (enabled and kind) else None
     for m, res in zip(manual, manual_res):
-        res["avail"] = availability_buckets("mon:" + str(m.get("id") or ""), "ip")
-        res["latency"] = latency_buckets("mon:" + str(m.get("id") or ""), "ip")
+        enabled = _bool_flag(m.get("enabled"))
+        res["avail"] = availability_buckets("mon:" + str(m.get("id") or ""), "ip") if enabled else None
+        res["latency"] = latency_buckets("mon:" + str(m.get("id") or ""), "ip") if enabled else None
     return tuya_res, manual_res
 
 
@@ -1276,6 +1304,8 @@ def ip_monitor_targets():
     out = []
     try:
         for d in load_devices():
+            if not dev_monitor_enabled(d):
+                continue
             mon_ip, _ = dev_monitor_flags(d)
             if mon_ip and d.get("ip"):
                 out.append({"key": "dev:" + d["id"], "ip": d["ip"], "method": "ping", "port": None})
@@ -1283,7 +1313,7 @@ def ip_monitor_targets():
         pass
     try:
         for m in load_monitors():
-            if m.get("ip"):
+            if m.get("ip") and _bool_flag(m.get("enabled")):
                 out.append({"key": "mon:" + str(m.get("id") or ""), "ip": m["ip"], "method": m.get("method") or "ping", "port": m.get("port")})
     except Exception:
         pass
@@ -1376,6 +1406,8 @@ def problems_snapshot():
     for d in devices:
         did = d["id"]
         name = d.get("name") or did
+        if not dev_monitor_enabled(d):
+            continue
         mon_ip, mon_data = dev_monitor_flags(d)
         if last.get(did) is False:
             probs.append({"id": "ctrl:offline:" + did, "group": "control", "title": "Offline: " + name})
@@ -1391,6 +1423,8 @@ def problems_snapshot():
             if not fresh or last.get(did) is False:
                 probs.append({"id": "mon:data:" + did, "group": "monitor", "title": "Brak danych/pomiarów: " + name})
     for m in manual:
+        if not _bool_flag(m.get("enabled")):
+            continue
         mid = str(m.get("id") or "")
         with IP_MONITOR_LOCK:
             st = IP_MONITOR_STATE.get("mon:" + mid)
@@ -1723,6 +1757,26 @@ class Handler(BaseHTTPRequestHandler):
                 save_monitors(monitors)
             self._json(200, {"ok": True, "monitor": mon, "updated": replaced})
             return
+        if path.startswith("/api/monitors/"):
+            rest = path[len("/api/monitors/"):].split("/")
+            if len(rest) == 2 and rest[1] == "enabled":
+                mid = unquote(rest[0])
+                enabled = _bool_flag(data.get("enabled"))
+                with DATA_LOCK:
+                    mons = load_monitors()
+                    found_mon = None
+                    for m in mons:
+                        if m.get("id") == mid:
+                            m["enabled"] = enabled
+                            found_mon = m
+                            break
+                    if found_mon is not None:
+                        save_monitors(mons)
+                if found_mon is None:
+                    self._json(404, {"ok": False, "error": "nie ma takiego monitora"})
+                    return
+                self._json(200, {"ok": True, "enabled": enabled})
+                return
         if path == "/api/devices/import":
             text = data.get("text")
             if not isinstance(text, str) or not text.strip():
@@ -1795,6 +1849,23 @@ class Handler(BaseHTTPRequestHandler):
                         self._json(404, {"ok": False, "error": "nie ma takiego urzadzenia"})
                         return
                     self._json(200, {"ok": True})
+                    return
+                if action == "monitor-enabled":
+                    enabled = _bool_flag(data.get("enabled"))
+                    with DATA_LOCK:
+                        devs = load_devices()
+                        found_dev = None
+                        for d in devs:
+                            if d["id"] == dev_id:
+                                d["monitor_enabled"] = enabled
+                                found_dev = d
+                                break
+                        if found_dev is not None:
+                            save_devices(devs)
+                    if found_dev is None:
+                        self._json(404, {"ok": False, "error": "nie ma takiego urzadzenia"})
+                        return
+                    self._json(200, {"ok": True, "monitor_enabled": enabled})
                     return
                 if action == "reset-energy":
                     with DATA_LOCK:

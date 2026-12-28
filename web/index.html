@@ -294,6 +294,13 @@ button.act:disabled { opacity: 0.5; cursor: wait; }
 .bigchart-table td.num, .bigchart-table th.num { text-align: right; }
 .avail-cell { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .mon-disabled { color: var(--muted); font-style: italic; }
+.mon-name { display: flex; align-items: center; gap: 8px; }
+.mon-switch { position: relative; display: inline-block; width: 34px; height: 18px; flex: none; cursor: pointer; }
+.mon-switch input { opacity: 0; width: 0; height: 0; }
+.mon-switch span { position: absolute; inset: 0; background: rgba(100,116,139,.4); border: 1px solid var(--border); border-radius: 999px; transition: background .15s; }
+.mon-switch span::before { content: ''; position: absolute; width: 12px; height: 12px; left: 2px; top: 2px; border-radius: 50%; background: #fff; transition: transform .15s; }
+.mon-switch input:checked + span { background: var(--on); border-color: var(--on); }
+.mon-switch input:checked + span::before { transform: translateX(16px); }
 #ipTip { position: fixed; z-index: 300; background: var(--panel2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; font-size: 12px; box-shadow: 0 6px 18px rgba(0,0,0,.35); pointer-events: none; max-width: 240px; }
 button.power {
   width: auto;
@@ -581,6 +588,9 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
             </label>
             <label class="field" style="flex-direction:row;align-items:center;gap:8px">
               <input id="fMonitorData" type="checkbox" checked> Monitoruj dane / pomiary
+            </label>
+            <label class="field" style="flex-direction:row;align-items:center;gap:8px">
+              <input id="fMonitorEnabled" type="checkbox" checked> Monitoring włączony
             </label>
           </div>
           <div class="toolbar" style="margin-top:14px; margin-bottom:0">
@@ -1255,6 +1265,9 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
   }
 
   function ipResultCell(r, j) {
+    if (r.ip_state === 'disabled') {
+      return '<span class="badge off">WYŁĄCZONE</span>';
+    }
     if (r.ip_ok === true) {
       var extra = r.ip_checked_at && j && j.now ? ' · sprawdzono ' + esc(fmtAge(Math.max(0, j.now - r.ip_checked_at))) + ' temu' : '';
       return '<span class="badge online">OK</span> <span class="muted">' + esc(r.ip_ms) + ' ms' + extra + '</span>';
@@ -1553,11 +1566,14 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
         '<th>Urządzenie Tuya</th><th>IP</th><th>1. Komunikacja z IP</th><th>2. Dane / pomiary</th><th>Ostatni pomiar</th><th>Dostępność 24 h</th><th>Czas odpowiedzi 24 h</th><th>Odczyt</th>' +
         '</tr></thead><tbody>';
       list.forEach(function (r, idx) {
+        var enabled = r.monitor_enabled !== false;
+        var switchHtml = '<label class="mon-switch" title="Włącz/wyłącz monitoring"><input type="checkbox" data-mon-kind="dev" data-mon-id="' + esc(r.id) + '"' + (enabled ? ' checked' : '') + '><span></span></label>';
         var ipCell;
-        if (r.monitor_ip === false) ipCell = '<span class="badge off">WYŁĄCZONE</span>';
+        if (!enabled) ipCell = '<span class="badge off">WYŁĄCZONE</span>';
+        else if (r.monitor_ip === false) ipCell = '<span class="badge off">WYŁĄCZONE</span>';
         else ipCell = ipResultCell(r, j) + ' <span class="muted">(ping)</span>';
         var dataCell;
-        if (r.monitor_data === false) {
+        if (!enabled || r.monitor_data === false) {
           dataCell = '<span class="badge off">WYŁĄCZONE</span>';
         } else if (r.sample_ok) {
           dataCell = '<span class="badge online">OK</span> <span class="muted">' + esc(r.samples) + ' próbek, limit ' + esc(Math.round(r.max_sample_age_seconds)) + ' s</span>';
@@ -1567,7 +1583,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
           dataCell = '<span class="badge err">BRAK</span> <span class="muted">ostatni ' + esc(fmtAge(r.sample_age_seconds)) + ' temu (limit ' + esc(Math.round(r.max_sample_age_seconds)) + ' s)</span>';
         }
         var readCell;
-        if (r.monitor_data === false) {
+        if (!enabled || r.monitor_data === false) {
           readCell = '<span class="mon-disabled">wyłączone</span>';
         } else if (r.online) {
           readCell = '<span class="badge online">ONLINE</span> ' + (r.on ? 'WŁ' : 'WYŁ') +
@@ -1580,11 +1596,11 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
         monitorLatData[aid] = r.latency || null;
         monitorRowInfo[aid] = { name: r.name, ip: r.ip || '', method: 'Urządzenie Tuya — monitorowanie IP' + (r.monitor_data !== false ? ' + dane/pomiary' : '') };
         html += '<tr>' +
-          '<td><b>' + esc(r.name) + '</b></td>' +
+          '<td><div class="mon-name">' + switchHtml + '<b>' + esc(r.name) + '</b></div></td>' +
           '<td class="mono">' + esc(r.ip || '—') + '</td>' +
           '<td>' + ipCell + '</td>' +
           '<td>' + dataCell + '</td>' +
-          '<td>' + (r.monitor_data === false ? '—' : (r.last_sample_ts ? esc(fmtAge(r.sample_age_seconds)) + ' temu' : '—')) + '</td>' +
+          '<td>' + (!enabled || r.monitor_data === false ? '—' : (r.last_sample_ts ? esc(fmtAge(r.sample_age_seconds)) + ' temu' : '—')) + '</td>' +
           '<td>' + availCellHtml(r, aid) + '</td>' +
           '<td>' + latencyCellHtml(r, aid) + '</td>' +
           '<td>' + readCell + '</td>' +
@@ -1598,14 +1614,16 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
         '<th>Urządzenie</th><th>IP / host</th><th>Sposób monitorowania</th><th>Wynik</th><th>Dostępność 24 h</th><th>Czas odpowiedzi 24 h</th>' +
         '</tr></thead><tbody>';
       manual.forEach(function (r, idx) {
+        var enabled = r.enabled !== false;
         var how = r.method === 'tcp' ? ('TCP port ' + esc(r.port || 80)) : 'Ping (ICMP)';
         var res = ipResultCell(r, j);
         var aid = 'm' + idx;
         monitorAvailData[aid] = r.avail || null;
         monitorLatData[aid] = r.latency || null;
         monitorRowInfo[aid] = { name: r.name, ip: r.ip || '', method: 'Monitorowanie tylko po IP — ' + (r.method === 'tcp' ? ('TCP port ' + (r.port || 80)) : 'Ping (ICMP)') };
+        var switchHtml = '<label class="mon-switch" title="Włącz/wyłącz monitoring"><input type="checkbox" data-mon-kind="mon" data-mon-id="' + esc(r.id) + '"' + (enabled ? ' checked' : '') + '><span></span></label>';
         html += '<tr>' +
-          '<td><b>' + esc(r.name) + '</b></td>' +
+          '<td><div class="mon-name">' + switchHtml + '<b>' + esc(r.name) + '</b></div></td>' +
           '<td class="mono">' + esc(r.ip || '—') + '</td>' +
           '<td>' + how + '</td>' +
           '<td>' + res + '</td>' +
@@ -1637,6 +1655,24 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
         });
       })(allCanv[k]);
     }
+    var toggles = $('monitorResults').querySelectorAll('input[data-mon-kind]');
+    for (var t = 0; t < toggles.length; t++) {
+      toggles[t].addEventListener('change', function () {
+        setMonitorEnabled(this.getAttribute('data-mon-kind'), this.getAttribute('data-mon-id'), this.checked);
+      });
+    }
+  }
+
+  function setMonitorEnabled(kind, id, enabled) {
+    var url = kind === 'dev'
+      ? '/api/devices/' + encodeURIComponent(id) + '/monitor-enabled'
+      : '/api/monitors/' + encodeURIComponent(id) + '/enabled';
+    api(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: !!enabled }) })
+      .then(function () { if (kind === 'dev') return loadConfig(); })
+      .then(function () { if (kind === 'mon') return loadMonitorCfg(); })
+      .then(function () { return loadMonitor(); })
+      .then(function () { return loadProblems(); })
+      .catch(function (e) { alert('Błąd: ' + e.message); loadMonitor(); });
   }
 
   var manualMonitors = [];
@@ -1720,9 +1756,18 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
       name: $('mName').value.trim(),
       ip: $('mIp').value.trim(),
       method: $('mMethod').value,
-      port: Number($('mPort').value || 80)
+      port: Number($('mPort').value || 80),
+      enabled: true
     };
-    if (editingMonitorId) body.id = editingMonitorId;
+    if (editingMonitorId) {
+      body.id = editingMonitorId;
+      for (var i = 0; i < manualMonitors.length; i++) {
+        if (manualMonitors[i].id === editingMonitorId) {
+          body.enabled = manualMonitors[i].enabled !== false;
+          break;
+        }
+      }
+    }
     api('/api/monitors', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       .then(function (j) {
         resetMonitorForm();
@@ -2619,13 +2664,14 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     config.forEach(function (dev) {
       var monIp = dev.monitor_ip !== false;
       var monData = dev.monitor_data !== false;
+      var monOn = dev.monitor_enabled !== false;
       html += '<tr>' +
         '<td>' + esc(dev.name) + '</td>' +
         '<td class="mono">' + esc(dev.id) + '</td>' +
         '<td class="mono">' + esc(dev.ip) + '</td>' +
         '<td>' + esc(dev.version) + '</td>' +
         '<td>' + esc(dev.dp) + '</td>' +
-        '<td>' + (monIp ? 'IP' : '—') + (monData ? ' + dane' : '') + '</td>' +
+        '<td>' + (!monOn ? 'wył.' : ((monIp ? 'IP' : '—') + (monData ? ' + dane' : ''))) + '</td>' +
         '<td style="white-space:nowrap">' +
           '<button class="act" data-edit="' + esc(dev.id) + '" type="button">Edytuj</button> ' +
           '<button class="act danger" data-del="' + esc(dev.id) + '" type="button">Usuń</button>' +
@@ -2671,6 +2717,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     $('fDp').value = dev.dp || '1';
     $('fMonitorIp').checked = dev.monitor_ip !== false;
     $('fMonitorData').checked = dev.monitor_data !== false;
+    $('fMonitorEnabled').checked = dev.monitor_enabled !== false;
   }
 
   function applyFieldLock(locked) {
@@ -2717,7 +2764,8 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
       version: (found && (found.version === '3.4' || found.version === '3.5')) ? found.version : (dev.version || '3.3'),
       dp: dev.dp || '1',
       monitor_ip: dev.monitor_ip !== false,
-      monitor_data: dev.monitor_data !== false
+      monitor_data: dev.monitor_data !== false,
+      monitor_enabled: dev.monitor_enabled !== false
     });
     $('fUnlock').checked = false;
     applyFieldLock(false);
@@ -2766,7 +2814,8 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
       version: $('fVersion').value,
       dp: $('fDp').value.trim() || '1',
       monitor_ip: !!$('fMonitorIp').checked,
-      monitor_data: !!$('fMonitorData').checked
+      monitor_data: !!$('fMonitorData').checked,
+      monitor_enabled: !!$('fMonitorEnabled').checked
     };
     var oldId = editingId;
     if (oldId) {
