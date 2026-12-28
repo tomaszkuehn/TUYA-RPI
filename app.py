@@ -5,9 +5,12 @@ import math
 import os
 import re
 import signal
+import socket
 import socketserver
+import subprocess
 import threading
 import time
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -19,13 +22,15 @@ except ImportError:
 import tuya_proto
 from tuya_proto import TuyaClient, TuyaError, energy_from_dps
 
-VERSION = "0.2.15"
+VERSION = "0.3.0"
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(BASE_DIR, "web")
 DATA_DIR = os.environ.get("TUYA_DATA_DIR", os.path.join(BASE_DIR, "data"))
 DEVICES_FILE = os.path.join(DATA_DIR, "devices.json")
 HISTORY_DIR = os.path.join(DATA_DIR, "history")
 OFFSETS_FILE = os.path.join(DATA_DIR, "energy_offsets.json")
+MONITORS_FILE = os.path.join(DATA_DIR, "monitors.json")
+MONITOR_HIST_FILE = os.path.join(DATA_DIR, "monitor_history.jsonl")
 SETTINGS_FILE = os.path.join(DATA_DIR, "settings.json")
 BACKGROUND_FILE = os.path.join(DATA_DIR, "background.img")
 HEATING_FILE = os.environ.get("TUYA_HEATING_FILE", "/var/www/html/temp.json")
@@ -38,6 +43,14 @@ LAST_ONLINE = {}
 LAST_ONLINE_LOCK = threading.Lock()
 AUTO_SCAN_INTERVAL = 300.0
 AUTO_SCAN_WAIT = 30.0
+IP_MONITOR_STATE = {}
+IP_MONITOR_LOCK = threading.Lock()
+IP_MONITOR_INTERVAL = 300.0
+IP_MONITOR_RETRY = 30.0
+MONITOR_HIST = []
+MONITOR_HIST_BUF = []
+MONITOR_HIST_LOCK = threading.Lock()
+MONITOR_HIST_DAYS = 7
 MAX_BODY = 1024 * 1024 * 6
 try:
     SAMPLE_SECONDS = int(float(os.environ.get("TUYA_SAMPLE_SECONDS", "60")))
@@ -669,6 +682,10 @@ def recorder_loop():
                         st = query_device(dev)
                         if st.get("online"):
                             record_sample(dev["id"], st)
+                        mon_ip, mon_data = dev_monitor_flags(dev)
+                        if mon_data:
+                            ok_data = bool(st.get("online") and isinstance(st.get("energy"), dict))
+                            record_monitor_result("dev:" + dev["id"], "data", ok_data)
                     except Exception:
                         pass
             except Exception:
@@ -742,6 +759,10 @@ def flusher_loop():
         time.sleep(30)
         now = time.time()
         try:
+            flush_monitor_history()
+        except Exception:
+            pass
+        try:
             with HISTORY_LOCK:
                 for dev_id in list(_HIST_BUF.keys()):
                     if _HIST_BUF.get(dev_id) and now - _HIST_LAST_FLUSH.get(dev_id, 0.0) >= FLUSH_INTERVAL:
@@ -755,8 +776,18 @@ def flusher_loop():
 
 def normalize_device(raw):
     if not isinstance(raw, dict):
-        raise ValueError("urzedzenie musi byc obiektem JSON")
+        raise ValueError("urzadzenie musi byc obiektem JSON")
     d = {}
+    def _flag(v):
+        if v is None:
+            return True
+        if isinstance(v, bool):
+            return v
+        if isinstance(v, str):
+            return v.strip().lower() not in ("0", "false", "no", "off", "")
+        return bool(v)
+    d["monitor_ip"] = _flag(raw.get("monitor_ip"))
+    d["monitor_data"] = _flag(raw.get("monitor_data"))
     d["id"] = str(raw.get("device_id") or raw.get("id") or raw.get("gwId") or "").strip()
     d["key"] = str(raw.get("key") or raw.get("local_key") or "").strip()
     d["ip"] = str(raw.get("ip") or raw.get("address") or "").strip()
@@ -845,6 +876,442 @@ def status_all(devices):
     workers = min(8, len(devices))
     with ThreadPoolExecutor(max_workers=workers) as ex:
         return list(ex.map(query_device, devices))
+
+
+def load_monitors():
+    if not os.path.exists(MONITORS_FILE):
+        return []
+    try:
+        with open(MONITORS_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, list) else []
+    except Exception:
+        return []
+
+
+def save_monitors(monitors):
+    if not os.path.isdir(DATA_DIR):
+        os.makedirs(DATA_DIR)
+    tmp = MONITORS_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(monitors, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, MONITORS_FILE)
+
+
+def normalize_monitor(raw):
+    if not isinstance(raw, dict):
+        raise ValueError("monitor musi byc obiektem JSON")
+    name = str(raw.get("name") or "").strip()
+    ip = str(raw.get("ip") or "").strip()
+    if not ip:
+        raise ValueError("brak adresu ip / hosta")
+    if len(ip) > 253 or not re.match(r"^[0-9A-Za-z_.:\-]+$", ip):
+        raise ValueError("nieprawidlowy adres ip / host")
+    method = str(raw.get("method") or "ping").strip().lower()
+    if method not in ("ping", "tcp"):
+        raise ValueError("metoda monitorowania musi byc ping lub tcp")
+    port = None
+    if method == "tcp":
+        try:
+            port = int(raw.get("port") or 80)
+        except Exception:
+            raise ValueError("nieprawidlowy port")
+        if port < 1 or port > 65535:
+            raise ValueError("port musi byc w zakresie 1..65535")
+    mid = str(raw.get("id") or "").strip() or ("mon-" + uuid.uuid4().hex[:10])
+    if len(mid) > 64 or not re.match(r"^[0-9A-Za-z_.\-]+$", mid):
+        raise ValueError("nieprawidlowy identyfikator monitora")
+    return {
+        "id": mid,
+        "name": name or ip,
+        "ip": ip,
+        "method": method,
+        "port": port,
+    }
+
+
+def tcp_probe(ip, port=6668, timeout=2.0):
+    t0 = time.time()
+    ok = False
+    err = ""
+    try:
+        sock = socket.create_connection((ip, port), timeout)
+        sock.close()
+        ok = True
+    except Exception as e:
+        err = str(e) or type(e).__name__
+    return ok, int(round((time.time() - t0) * 1000.0)), err
+
+
+def ping_probe(ip, timeout=2.0):
+    t0 = time.time()
+    ok = False
+    err = ""
+    ms = None
+    try:
+        wait_sec = str(int(max(1, round(timeout))))
+        proc = subprocess.Popen(["ping", "-c", "1", "-W", wait_sec, ip], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        try:
+            out, _ = proc.communicate(timeout=timeout + 2.0)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.communicate()
+            out = b""
+            err = "timeout"
+        text = out.decode("utf-8", "replace")
+        if proc.returncode == 0:
+            ok = True
+            m = re.search(r"time[=<]\s*([0-9.]+)\s*ms", text)
+            if m:
+                ms = float(m.group(1))
+        elif not err:
+            err = "brak odpowiedzi na ping"
+    except Exception as e:
+        err = str(e) or type(e).__name__
+    if ms is None:
+        ms = (time.time() - t0) * 1000.0
+    return ok, int(round(ms)), err
+
+
+def load_monitor_history():
+    cutoff = int(time.time()) - MONITOR_HIST_DAYS * 86400
+    items = []
+    try:
+        if os.path.exists(MONITOR_HIST_FILE):
+            with open(MONITOR_HIST_FILE, "r", encoding="utf-8") as f:
+                for line in f:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        rec = json.loads(line)
+                    except Exception:
+                        continue
+                    if not isinstance(rec, dict):
+                        continue
+                    ts = rec.get("ts")
+                    if not isinstance(ts, (int, float)) or int(ts) < cutoff:
+                        continue
+                    items.append({"ts": int(ts), "key": str(rec.get("key") or ""), "kind": str(rec.get("kind") or "ip"), "ok": 1 if rec.get("ok") else 0})
+    except Exception:
+        items = []
+    with MONITOR_HIST_LOCK:
+        del MONITOR_HIST[:]
+        MONITOR_HIST.extend(items)
+
+
+def record_monitor_result(key, kind, ok):
+    if not key or not kind:
+        return
+    now = int(time.time())
+    rec = {"ts": now, "key": key, "kind": kind, "ok": 1 if ok else 0}
+    line = json.dumps(rec, separators=(",", ":"))
+    cutoff = now - MONITOR_HIST_DAYS * 86400
+    with MONITOR_HIST_LOCK:
+        MONITOR_HIST.append(rec)
+        MONITOR_HIST_BUF.append(line)
+        if len(MONITOR_HIST) > 30000:
+            MONITOR_HIST[:] = [x for x in MONITOR_HIST if x.get("ts", 0) >= cutoff]
+
+
+def flush_monitor_history():
+    with MONITOR_HIST_LOCK:
+        if not MONITOR_HIST_BUF:
+            return
+        lines = list(MONITOR_HIST_BUF)
+        del MONITOR_HIST_BUF[:]
+    try:
+        if not os.path.isdir(DATA_DIR):
+            os.makedirs(DATA_DIR)
+        with open(MONITOR_HIST_FILE, "a", encoding="utf-8") as f:
+            for ln in lines:
+                f.write(ln + "\n")
+    except Exception:
+        pass
+
+
+def availability_buckets(key, kind, hours=24, buckets=24):
+    now = int(time.time())
+    start = now - hours * 3600
+    step = (hours * 3600.0) / float(buckets)
+    totals = [0] * buckets
+    oks = [0] * buckets
+    with MONITOR_HIST_LOCK:
+        items = list(MONITOR_HIST)
+    for x in items:
+        if x.get("key") != key or x.get("kind") != kind:
+            continue
+        ts = x.get("ts", 0)
+        if ts < start or ts > now + step:
+            continue
+        idx = int((ts - start) / step)
+        if idx < 0:
+            idx = 0
+        if idx >= buckets:
+            idx = buckets - 1
+        totals[idx] += 1
+        if x.get("ok"):
+            oks[idx] += 1
+    out = []
+    tot = 0
+    okc = 0
+    for i in range(buckets):
+        if totals[i] <= 0:
+            out.append(None)
+        else:
+            out.append(int(round(100.0 * oks[i] / totals[i])))
+        tot += totals[i]
+        okc += oks[i]
+    return {
+        "buckets": out,
+        "pct": int(round(100.0 * okc / tot)) if tot else None,
+        "checks": tot,
+        "kind": kind,
+    }
+
+
+def ip_state_for(key):
+    with IP_MONITOR_LOCK:
+        st = IP_MONITOR_STATE.get(key)
+        if not st:
+            return {"ip_ok": None, "ip_ms": None, "ip_error": None, "ip_state": "pending", "ip_checked_at": None}
+        return {
+            "ip_ok": st.get("ok"),
+            "ip_ms": st.get("ms"),
+            "ip_error": st.get("error"),
+            "ip_state": st.get("state") or "pending",
+            "ip_checked_at": st.get("checked_at") or None,
+        }
+
+
+def dev_monitor_flags(dev):
+    def _flag(v):
+        if v is None:
+            return True
+        if isinstance(v, bool):
+            return v
+        if isinstance(v, str):
+            return v.strip().lower() not in ("0", "false", "no", "off", "")
+        return bool(v)
+    return _flag(dev.get("monitor_ip")), _flag(dev.get("monitor_data"))
+
+
+def monitor_one(dev, sample_seconds):
+    ip = dev.get("ip") or ""
+    mon_ip, mon_data = dev_monitor_flags(dev)
+    if mon_ip:
+        ipst = ip_state_for("dev:" + dev["id"])
+    else:
+        ipst = {"ip_ok": None, "ip_ms": None, "ip_error": None, "ip_state": "disabled", "ip_checked_at": None}
+    if mon_data:
+        st = query_device(dev)
+        hist = get_history(dev["id"])
+        last_ts = hist[-1][0] if hist else None
+        age = round(time.time() - last_ts, 1) if last_ts else None
+        max_age = max(180.0, float(sample_seconds) * 3.0)
+        sample_ok = bool(last_ts is not None and age is not None and age <= max_age)
+        en = st.get("energy") if isinstance(st.get("energy"), dict) else {}
+    else:
+        st = {"online": None, "error": None, "on": None, "energy": None}
+        hist = []
+        last_ts = None
+        age = None
+        max_age = max(180.0, float(sample_seconds) * 3.0)
+        sample_ok = None
+        en = {}
+    if not ip and mon_ip:
+        ipst = {"ip_ok": False, "ip_ms": 0, "ip_error": "brak adresu IP", "ip_state": "fail", "ip_checked_at": None}
+    out = {
+        "id": dev["id"],
+        "name": dev.get("name") or dev["id"],
+        "ip": ip,
+        "monitor_ip": mon_ip,
+        "monitor_data": mon_data,
+        "ip_ok": ipst.get("ip_ok"),
+        "ip_ms": ipst.get("ip_ms"),
+        "ip_error": ipst.get("ip_error"),
+        "ip_state": ipst.get("ip_state"),
+        "ip_checked_at": ipst.get("ip_checked_at"),
+        "online": bool(st.get("online")) if mon_data else None,
+        "online_error": st.get("error"),
+        "on": st.get("on"),
+        "power_w": en.get("power_w"),
+        "sample_ok": sample_ok,
+        "sample_state": ("disabled" if not mon_data else ("ok" if sample_ok else "fail")),
+        "last_sample_ts": int(last_ts) if last_ts else None,
+        "sample_age_seconds": age,
+        "max_sample_age_seconds": max_age,
+        "samples": len(hist),
+    }
+    return out
+
+
+def monitor_manual_one(mon):
+    ip = mon.get("ip") or ""
+    method = mon.get("method") or "ping"
+    port = mon.get("port")
+    ipst = ip_state_for("mon:" + str(mon.get("id") or ""))
+    if not ip:
+        ipst = {"ip_ok": False, "ip_ms": 0, "ip_error": "brak adresu IP", "ip_state": "fail", "ip_checked_at": None}
+    return {
+        "id": mon.get("id"),
+        "name": mon.get("name") or ip,
+        "ip": ip,
+        "method": method,
+        "port": port,
+        "ip_ok": ipst.get("ip_ok"),
+        "ip_ms": ipst.get("ip_ms"),
+        "ip_error": ipst.get("ip_error"),
+        "ip_state": ipst.get("ip_state"),
+        "ip_checked_at": ipst.get("ip_checked_at"),
+    }
+
+
+def monitor_all(devices):
+    manual = load_monitors()
+    ss = current_sample_seconds()
+    tuya_res = []
+    manual_res = []
+    workers = min(8, max(1, len(devices) + len(manual)))
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        f_tuya = [ex.submit(monitor_one, d, ss) for d in devices]
+        f_man = [ex.submit(monitor_manual_one, m) for m in manual]
+        for f in f_tuya:
+            tuya_res.append(f.result())
+        for f in f_man:
+            manual_res.append(f.result())
+    for d, res in zip(devices, tuya_res):
+        mon_ip, mon_data = dev_monitor_flags(d)
+        kind = "ip" if mon_ip else ("data" if mon_data else None)
+        res["avail"] = availability_buckets("dev:" + d["id"], kind) if kind else None
+    for m, res in zip(manual, manual_res):
+        res["avail"] = availability_buckets("mon:" + str(m.get("id") or ""), "ip")
+    return tuya_res, manual_res
+
+
+def ip_monitor_targets():
+    out = []
+    try:
+        for d in load_devices():
+            mon_ip, _ = dev_monitor_flags(d)
+            if mon_ip and d.get("ip"):
+                out.append({"key": "dev:" + d["id"], "ip": d["ip"], "method": "ping", "port": None})
+    except Exception:
+        pass
+    try:
+        for m in load_monitors():
+            if m.get("ip"):
+                out.append({"key": "mon:" + str(m.get("id") or ""), "ip": m["ip"], "method": m.get("method") or "ping", "port": m.get("port")})
+    except Exception:
+        pass
+    return out
+
+
+def ip_probe_target(t):
+    if t.get("method") == "tcp":
+        return tcp_probe(t["ip"], int(t.get("port") or 80), 2.0)
+    return ping_probe(t["ip"], 2.0)
+
+
+def ip_monitor_loop():
+    next_cycle = 0.0
+    while True:
+        try:
+            now = time.time()
+            targets = {}
+            for t in ip_monitor_targets():
+                targets[t["key"]] = t
+            with IP_MONITOR_LOCK:
+                for k in list(IP_MONITOR_STATE.keys()):
+                    if k not in targets:
+                        del IP_MONITOR_STATE[k]
+                for k in targets:
+                    if k not in IP_MONITOR_STATE:
+                        IP_MONITOR_STATE[k] = {
+                            "ok": None, "ms": None, "error": None, "checked_at": 0,
+                            "state": "pending", "next_at": now, "attempts": 0,
+                        }
+            if now >= next_cycle:
+                next_cycle = now + IP_MONITOR_INTERVAL
+                with IP_MONITOR_LOCK:
+                    for k in targets:
+                        st = IP_MONITOR_STATE[k]
+                        st["attempts"] = 0
+                        st["next_at"] = now
+                        st["state"] = "pending"
+            due = []
+            with IP_MONITOR_LOCK:
+                for k, t in targets.items():
+                    st = IP_MONITOR_STATE.get(k)
+                    if not st:
+                        continue
+                    if st.get("next_at") is not None and st["next_at"] <= now and st.get("attempts", 0) < 2 and st.get("state") in ("pending", "retry"):
+                        st["next_at"] = None
+                        due.append((k, t, st.get("attempts", 0)))
+            for k, t, attempt in due:
+                ok, ms, err = ip_probe_target(t)
+                with IP_MONITOR_LOCK:
+                    st = IP_MONITOR_STATE.get(k)
+                    if not st:
+                        continue
+                    st["checked_at"] = int(time.time())
+                    st["ms"] = ms
+                    st["attempts"] = attempt + 1
+                    if ok:
+                        st["ok"] = True
+                        st["error"] = None
+                        st["state"] = "ok"
+                        st["next_at"] = None
+                        record_monitor_result(k, "ip", True)
+                    elif attempt == 0:
+                        st["ok"] = None
+                        st["error"] = "brak odpowiedzi - ponowna próba za 30 s"
+                        st["state"] = "retry"
+                        st["next_at"] = time.time() + IP_MONITOR_RETRY
+                    else:
+                        st["ok"] = False
+                        st["error"] = err or "brak odpowiedzi"
+                        st["state"] = "fail"
+                        st["next_at"] = None
+                        record_monitor_result(k, "ip", False)
+        except Exception:
+            pass
+        time.sleep(2.0)
+
+
+def problems_snapshot():
+    probs = []
+    devices = load_devices()
+    manual = load_monitors()
+    with LAST_ONLINE_LOCK:
+        last = dict(LAST_ONLINE)
+    ss = current_sample_seconds()
+    now = time.time()
+    max_age = max(180.0, float(ss) * 3.0)
+    for d in devices:
+        did = d["id"]
+        name = d.get("name") or did
+        mon_ip, mon_data = dev_monitor_flags(d)
+        if last.get(did) is False:
+            probs.append({"id": "ctrl:offline:" + did, "group": "control", "title": "Offline: " + name})
+        if mon_ip:
+            with IP_MONITOR_LOCK:
+                st = IP_MONITOR_STATE.get("dev:" + did)
+            if st and st.get("state") == "fail":
+                probs.append({"id": "mon:ip:" + did, "group": "monitor", "title": "Niedostępne IP: " + name})
+        if mon_data:
+            hist = get_history(did)
+            last_ts = hist[-1][0] if hist else None
+            fresh = bool(last_ts is not None and (now - last_ts) <= max_age)
+            if not fresh or last.get(did) is False:
+                probs.append({"id": "mon:data:" + did, "group": "monitor", "title": "Brak danych/pomiarów: " + name})
+    for m in manual:
+        mid = str(m.get("id") or "")
+        with IP_MONITOR_LOCK:
+            st = IP_MONITOR_STATE.get("mon:" + mid)
+        if st and st.get("state") == "fail":
+            probs.append({"id": "mon:ip:" + mid, "group": "monitor", "title": "Niedostępne IP: " + (m.get("name") or m.get("ip") or mid)})
+    return probs
 
 
 def control_device(dev, action, value):
@@ -1003,6 +1470,17 @@ class Handler(BaseHTTPRequestHandler):
             snap["ok"] = True
             self._json(200, snap)
             return
+        if path == "/api/monitor":
+            devices = load_devices()
+            res, manual = monitor_all(devices)
+            self._json(200, {"ok": True, "now": int(time.time()), "sample_seconds": current_sample_seconds(), "devices": res, "manual": manual})
+            return
+        if path == "/api/monitors":
+            self._json(200, {"ok": True, "monitors": load_monitors()})
+            return
+        if path == "/api/problems":
+            self._json(200, {"ok": True, "problems": problems_snapshot()})
+            return
         if path == "/api/discover":
             try:
                 seconds = float(query.get("seconds", "5"))
@@ -1141,6 +1619,25 @@ class Handler(BaseHTTPRequestHandler):
                 save_devices(devices)
             self._json(200, {"ok": True, "device": dev, "updated": replaced})
             return
+        if path == "/api/monitors":
+            try:
+                mon = normalize_monitor(data)
+            except ValueError as e:
+                self._json(400, {"ok": False, "error": str(e)})
+                return
+            with DATA_LOCK:
+                monitors = load_monitors()
+                replaced = False
+                for i, m in enumerate(monitors):
+                    if m.get("id") == mon["id"]:
+                        monitors[i] = mon
+                        replaced = True
+                        break
+                if not replaced:
+                    monitors.append(mon)
+                save_monitors(monitors)
+            self._json(200, {"ok": True, "monitor": mon, "updated": replaced})
+            return
         if path == "/api/devices/import":
             text = data.get("text")
             if not isinstance(text, str) or not text.strip():
@@ -1255,6 +1752,17 @@ class Handler(BaseHTTPRequestHandler):
                 save_settings(cur)
             self._json(200, {"ok": True, "settings": cur})
             return
+        if path.startswith("/api/monitors/"):
+            mid = unquote(path[len("/api/monitors/"):])
+            with DATA_LOCK:
+                monitors = load_monitors()
+                new = [m for m in monitors if m.get("id") != mid]
+                if len(new) == len(monitors):
+                    self._json(404, {"ok": False, "error": "nie ma takiego monitora"})
+                    return
+                save_monitors(new)
+            self._json(200, {"ok": True})
+            return
         if path.startswith("/api/devices/"):
             dev_id = unquote(path[len("/api/devices/"):])
             with DATA_LOCK:
@@ -1281,10 +1789,15 @@ def main():
         migrate_legacy_history(load_devices())
     except Exception:
         pass
+    try:
+        load_monitor_history()
+    except Exception:
+        pass
     print("TUYA-RPI %s na http://%s:%d (dane: %s)" % (VERSION, host, port, DEVICES_FILE))
     def _stop(signum, frame):
         try:
             flush_all()
+            flush_monitor_history()
         except Exception:
             pass
         os._exit(0)
@@ -1302,6 +1815,9 @@ def main():
     ta = threading.Thread(target=auto_discover_loop)
     ta.daemon = True
     ta.start()
+    tm = threading.Thread(target=ip_monitor_loop)
+    tm.daemon = True
+    tm.start()
     ThreadedHTTPServer((host, port), Handler).serve_forever()
 
 

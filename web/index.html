@@ -167,6 +167,7 @@ button.gear:hover, button.gear.open { background: var(--accent); border-color: v
 .dropdown button.active { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; }
 main { padding: 20px; margin: 0 auto; }
 #viewAdmin { max-width: 1400px; margin: 0 auto; }
+#viewMonitor { max-width: 1400px; margin: 0 auto; }
 .toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
 button.act {
   background: var(--panel2);
@@ -269,6 +270,15 @@ button.act:disabled { opacity: 0.5; cursor: wait; }
 .badge.warn { background: rgba(251,191,36,.15); color: var(--warn); border-color: rgba(251,191,36,.4); }
 .ip-warn { color: var(--warn); cursor: pointer; font-size: 16px; line-height: 1; padding: 0 1px; user-select: none; font-weight: 700; }
 .ip-warn:hover { filter: brightness(1.2); }
+.warn-badge { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px; background: rgba(248,113,113,.15); color: var(--err); border: 1px solid rgba(248,113,113,.5); font-weight: 700; font-size: 13px; cursor: pointer; white-space: nowrap; }
+.warn-badge:hover { filter: brightness(1.15); }
+.subtabs { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
+.subtab { padding: 9px 18px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel2-a); color: var(--text); cursor: pointer; font-size: 14px; font-weight: 600; }
+.subtab:hover { border-color: var(--accent); color: var(--accent); }
+.subtab.active { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.avail-chart { width: 144px; height: 28px; display: inline-block; vertical-align: middle; }
+.avail-cell { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.mon-disabled { color: var(--muted); font-style: italic; }
 #ipTip { position: fixed; z-index: 300; background: var(--panel2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; font-size: 12px; box-shadow: 0 6px 18px rgba(0,0,0,.35); pointer-events: none; max-width: 240px; }
 button.power {
   width: auto;
@@ -447,9 +457,11 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     <span id="appVersion" class="version"></span>
   </div>
   <div class="menu-wrap">
-    <button id="btnMenu" class="gear" type="button" aria-label="Menu" title="Menu">⚙</button>
+    <span id="warnBadge" class="warn-badge" hidden title="Problemy w działaniu systemu">⚠ <span id="warnCount">0</span></span>
+    <button id="btnMenu" class="gear" type="button" aria-label="Menu" title="Menu">☰</button>
     <div id="menuDrop" class="dropdown" hidden>
-      <button id="tabDevices" type="button">Urządzenia</button>
+      <button id="tabDevices" type="button">Kontrola</button>
+      <button id="tabMonitor" type="button">Monitoring</button>
       <button id="tabAdmin" type="button">Ustawienia</button>
     </div>
   </div>
@@ -493,7 +505,25 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     </div>
   </section>
 
+  <section id="viewMonitor" hidden>
+    <div class="card">
+      <h2>Monitorowanie urządzeń</h2>
+      <p class="muted">Kontrola IP (ping / TCP port) wykonywana jest automatycznie co 5 minut: jeden ping, przy braku odpowiedzi drugi po 30 s, a jeśli nadal brak odpowiedzi — status <b>NIEDOSTĘPNE</b>. Dla urządzeń Tuya dodatkowo: <b>otrzymywanie danych/pomiarów</b> (świeżość ostatniej próbki historii względem interwału próbkowania × 3, min. 180 s). Sposób monitorowania (IP / dane) i urządzenia monitorowane wyłącznie po IP konfigurujesz w <b>Ustawienia → Urządzenia</b>.</p>
+      <div class="toolbar" style="margin-bottom:10px">
+        <button id="btnMonitorRefresh" class="act primary" type="button">Sprawdź teraz</button>
+        <span id="monitorInfo" class="muted"></span>
+      </div>
+      <div id="monitorResults"></div>
+    </div>
+  </section>
+
   <section id="viewAdmin" hidden>
+    <div class="subtabs">
+      <button id="adminTabDevices" class="subtab active" type="button">Urządzenia</button>
+      <button id="adminTabOptions" class="subtab" type="button">Opcje</button>
+      <button id="adminTabAppearance" class="subtab" type="button">Wygląd</button>
+    </div>
+    <div id="adminPanelDevices">
     <div class="card">
       <h2>Wyszukiwanie w sieci</h2>
       <p class="muted">Skan LAN: nasłuch UDP 6666/6667/7000 (w tym broadcast 3.5) + TCP 6668 + ARP. Wyniki można dodać / edytować w formularzu poniżej.</p>
@@ -508,6 +538,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
       <details class="fold" id="editFold">
         <summary><span id="editTitle">Dodaj / edytuj urządzenie</span></summary>
         <div class="foldbody">
+          <p class="muted">Urządzenia Tuya (gniazdka/wyłączniki) — pełna konfiguracja. Dla urządzeń dostępnych wyłącznie po IP użyj sekcji „Urządzenia monitorowane tylko po IP" poniżej.</p>
           <div class="formgrid">
             <label class="field">Device ID
               <input id="fId" type="text" placeholder="np. eb1234567890abcdef" autocomplete="off">
@@ -531,6 +562,12 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
             <label class="field">DP przekaźnika
               <input id="fDp" type="text" value="1" autocomplete="off">
             </label>
+            <label class="field" style="flex-direction:row;align-items:center;gap:8px">
+              <input id="fMonitorIp" type="checkbox" checked> Monitoruj komunikację IP (ping)
+            </label>
+            <label class="field" style="flex-direction:row;align-items:center;gap:8px">
+              <input id="fMonitorData" type="checkbox" checked> Monitoruj dane / pomiary
+            </label>
           </div>
           <div class="toolbar" style="margin-top:14px; margin-bottom:0">
             <button id="btnSave" class="act primary" type="button">Zapisz</button>
@@ -546,7 +583,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
       </details>
     </div>
 
-    <div class="card" id="importCard">
+    <div class="card">
       <details class="fold" id="importFold">
         <summary>Wklej dane urządzeń (np. devices.json z tinytuya wizard)</summary>
         <div class="foldbody">
@@ -568,50 +605,38 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     </div>
 
     <div class="card">
-      <h2>Ustawienia próbkowania</h2>
-      <p class="muted">Co ile sekund zapisywać próbkę historii (stan, moc, napięcie, prąd). Domyślnie 60 s (1 minuta). Zakres 5–3600 s; zmiana działa od razu, bez restartu.</p>
-      <div class="toolbar" style="margin-bottom:0">
-        <label class="field" style="max-width:280px">Interwał próbkowania (sekundy)
-          <input id="fSample" type="number" min="5" max="3600" step="1" value="60">
-        </label>
-        <button id="btnSaveSettings" class="act primary" type="button" style="align-self:flex-end">Zapisz ustawienia</button>
-        <span id="settingsInfo" class="msg"></span>
-      </div>
-    </div>
-
-    <div class="card">
-      <details class="fold" id="appearanceFold">
-        <summary>Wygląd</summary>
+      <details class="fold" id="monitorCfgFold">
+        <summary>Urządzenia monitorowane tylko po IP</summary>
         <div class="foldbody">
-      <div class="formgrid">
-        <label class="field">Motyw
-          <select id="fTheme">
-            <option value="dark">Ciemny</option>
-            <option value="light">Jasny</option>
-            <option value="cream">Kremowy</option>
-          </select>
-        </label>
-        <label class="field">Kolor przycisków
-          <span style="display:flex;gap:8px;align-items:center">
-            <input id="fAccent" type="color" value="#2dd4bf" style="width:52px;height:40px;padding:2px;flex:none">
-            <input id="fAccentHex" type="text" value="#2dd4bf" maxlength="7" style="flex:1;min-width:0" autocomplete="off">
-          </span>
-        </label>
-        <label class="field">Obrazek tła (PNG / JPEG / WebP / GIF, max 3 MB)
-          <input id="fBgFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif">
-        </label>
-        <label class="field">Przezroczystość elementów (tła kart i paneli — 0–100%)
-          <span style="display:flex;gap:8px;align-items:center">
-            <input id="fAlpha" type="range" min="0" max="100" step="1" value="100" style="flex:1;min-width:0;padding:0">
-            <span id="fAlphaVal" style="min-width:42px;text-align:right;color:var(--text)">100%</span>
-          </span>
-        </label>
-      </div>
-      <div class="toolbar" style="margin-top:12px;margin-bottom:0">
-        <button id="btnSaveAppearance" class="act primary" type="button">Zapisz wygląd</button>
-        <button id="btnRemoveBg" class="act danger" type="button">Usuń tło</button>
-        <span id="appearanceInfo" class="msg"></span>
-      </div>
+          <p class="muted">Dodatkowe urządzenia spoza Tuya monitorowane w zakładce „Monitoring": ping ICMP lub połączenie TCP na wybrany port.</p>
+          <div class="formgrid">
+            <label class="field">Nazwa
+              <input id="mName" type="text" maxlength="60" autocomplete="off" placeholder="np. Router">
+            </label>
+            <label class="field">Adres IP / host
+              <input id="mIp" type="text" maxlength="253" autocomplete="off" placeholder="np. 10.168.34.1">
+            </label>
+            <label class="field">Sposób monitorowania
+              <select id="mMethod">
+                <option value="ping">Ping (ICMP)</option>
+                <option value="tcp">TCP port</option>
+              </select>
+            </label>
+            <label class="field">Port TCP
+              <input id="mPort" type="number" min="1" max="65535" value="80" autocomplete="off" disabled>
+            </label>
+          </div>
+          <div class="toolbar" style="margin-top:12px;margin-bottom:10px">
+            <button id="btnSaveMonitor" class="act primary" type="button">Dodaj urządzenie</button>
+            <button id="btnCancelMonitor" class="act" type="button" hidden>Anuluj</button>
+            <span id="monitorCfgInfo" class="msg"></span>
+          </div>
+          <div class="tablewrap">
+            <table>
+              <thead><tr><th>Nazwa</th><th>IP / host</th><th>Sposób</th><th></th></tr></thead>
+              <tbody id="monitorTbl"></tbody>
+            </table>
+          </div>
         </div>
       </details>
     </div>
@@ -621,10 +646,64 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
       <div class="tablewrap">
         <table>
           <thead>
-            <tr><th>Nazwa</th><th>Device ID</th><th>IP</th><th>Wersja</th><th>DP</th><th></th></tr>
+            <tr><th>Nazwa</th><th>Device ID</th><th>IP</th><th>Wersja</th><th>DP</th><th>Monitoring</th><th></th></tr>
           </thead>
           <tbody id="tblBody"></tbody>
         </table>
+      </div>
+    </div>
+    </div>
+
+    <div id="adminPanelOptions" hidden>
+      <div class="card">
+        <h2>Ustawienia próbkowania</h2>
+        <p class="muted">Co ile sekund zapisywać próbkę historii (stan, moc, napięcie, prąd). Domyślnie 60 s (1 minuta). Zakres 5–3600 s; zmiana działa od razu, bez restartu.</p>
+        <div class="toolbar" style="margin-bottom:0">
+          <label class="field" style="max-width:280px">Interwał próbkowania (sekundy)
+            <input id="fSample" type="number" min="5" max="3600" step="1" value="60">
+          </label>
+          <button id="btnSaveSettings" class="act primary" type="button" style="align-self:flex-end">Zapisz ustawienia</button>
+          <span id="settingsInfo" class="msg"></span>
+        </div>
+      </div>
+    </div>
+
+    <div id="adminPanelAppearance" hidden>
+      <div class="card">
+        <details class="fold" id="appearanceFold" open>
+          <summary>Wygląd</summary>
+          <div class="foldbody">
+        <div class="formgrid">
+          <label class="field">Motyw
+            <select id="fTheme">
+              <option value="dark">Ciemny</option>
+              <option value="light">Jasny</option>
+              <option value="cream">Kremowy</option>
+            </select>
+          </label>
+          <label class="field">Kolor przycisków
+            <span style="display:flex;gap:8px;align-items:center">
+              <input id="fAccent" type="color" value="#2dd4bf" style="width:52px;height:40px;padding:2px;flex:none">
+              <input id="fAccentHex" type="text" value="#2dd4bf" maxlength="7" style="flex:1;min-width:0" autocomplete="off">
+            </span>
+          </label>
+          <label class="field">Obrazek tła (PNG / JPEG / WebP / GIF, max 3 MB)
+            <input id="fBgFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif">
+          </label>
+          <label class="field">Przezroczystość elementów (tła kart i paneli — 0–100%)
+            <span style="display:flex;gap:8px;align-items:center">
+              <input id="fAlpha" type="range" min="0" max="100" step="1" value="100" style="flex:1;min-width:0;padding:0">
+              <span id="fAlphaVal" style="min-width:42px;text-align:right;color:var(--text)">100%</span>
+            </span>
+          </label>
+        </div>
+        <div class="toolbar" style="margin-top:12px;margin-bottom:0">
+          <button id="btnSaveAppearance" class="act primary" type="button">Zapisz wygląd</button>
+          <button id="btnRemoveBg" class="act danger" type="button">Usuń tło</button>
+          <span id="appearanceInfo" class="msg"></span>
+        </div>
+          </div>
+        </details>
       </div>
     </div>
   </section>
@@ -638,6 +717,11 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
   var busyStatus = false;
   var lastStatusKey = '';
   var lastDashW = 0;
+  var currentTab = 'devices';
+  var currentAdminTab = 'devices';
+  var ackProblems = {};
+  var currentProblems = [];
+  var ACK_PROBLEMS_KEY = 'tuyaAckProblems_v1';
   var toggling = {};
   var heatOpen = false;
   var heatData = null;
@@ -1119,11 +1203,329 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
 
   function setTab(which) {
     $('tabDevices').className = which === 'devices' ? 'active' : '';
+    $('tabMonitor').className = which === 'monitor' ? 'active' : '';
     $('tabAdmin').className = which === 'admin' ? 'active' : '';
     $('viewDevices').hidden = which !== 'devices';
+    $('viewMonitor').hidden = which !== 'monitor';
     $('viewAdmin').hidden = which !== 'admin';
     $('menuDrop').hidden = true;
     $('btnMenu').classList.remove('open');
+    currentTab = which;
+    if (which === 'admin') setAdminTab('devices');
+    if (which === 'monitor') { ackProblemsGroup('monitor'); loadMonitor(); }
+    if (which === 'devices') ackProblemsGroup('control');
+  }
+
+  function setAdminTab(which) {
+    var map = [
+      ['devices', 'adminTabDevices', 'adminPanelDevices'],
+      ['options', 'adminTabOptions', 'adminPanelOptions'],
+      ['appearance', 'adminTabAppearance', 'adminPanelAppearance']
+    ];
+    map.forEach(function (m) {
+      var tb = $(m[1]);
+      var pn = $(m[2]);
+      if (tb) tb.className = 'subtab' + (which === m[0] ? ' active' : '');
+      if (pn) pn.hidden = which !== m[0];
+    });
+    currentAdminTab = which;
+  }
+
+  function fmtAge(s) {
+    if (s === null || s === undefined) return '—';
+    var n = Number(s);
+    if (!isFinite(n)) return '—';
+    if (n < 60) return Math.max(0, Math.round(n)) + ' s';
+    if (n < 3600) return Math.round(n / 60) + ' min';
+    return (n / 3600).toFixed(1) + ' h';
+  }
+
+  function ipResultCell(r, j) {
+    if (r.ip_ok === true) {
+      var extra = r.ip_checked_at && j && j.now ? ' · sprawdzono ' + esc(fmtAge(Math.max(0, j.now - r.ip_checked_at))) + ' temu' : '';
+      return '<span class="badge online">OK</span> <span class="muted">' + esc(r.ip_ms) + ' ms' + extra + '</span>';
+    }
+    if (r.ip_state === 'retry') {
+      return '<span class="badge warn">PONOWNY PING</span> <span class="muted">brak odpowiedzi, ponowna próba za 30 s</span>';
+    }
+    if (r.ip_ok === false) {
+      return '<span class="badge err">NIEDOSTĘPNE</span>' + (r.ip_error ? ' <span class="muted">' + esc(r.ip_error) + '</span>' : '');
+    }
+    return '<span class="badge">SPRAWDZAM…</span>';
+  }
+
+  function drawAvailChart(canvas, avail) {
+    if (!canvas || !avail) return;
+    var dpr = window.devicePixelRatio || 1;
+    var cw = 144, ch = 28;
+    canvas.width = Math.round(cw * dpr);
+    canvas.height = Math.round(ch * dpr);
+    canvas.style.width = cw + 'px';
+    canvas.style.height = ch + 'px';
+    var ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, cw, ch);
+    var buckets = avail.buckets || [];
+    var n = buckets.length || 24;
+    var gap = 1;
+    var bw = (cw - gap * (n - 1)) / n;
+    for (var i = 0; i < n; i++) {
+      var b = buckets[i];
+      var x = i * (bw + gap);
+      var color = 'rgba(100,116,139,.3)';
+      if (b === null || b === undefined) color = 'rgba(100,116,139,.22)';
+      else if (b >= 100) color = '#22c55e';
+      else if (b <= 0) color = '#ef4444';
+      else color = '#f59e0b';
+      var h = (b === null || b === undefined) ? 3 : Math.max(3, Math.round(ch * b / 100));
+      ctx.fillStyle = color;
+      ctx.fillRect(x, ch - h, bw, h);
+    }
+  }
+
+  function availCellHtml(r, idx) {
+    var a = r.avail;
+    if (!a) return '<span class="muted">—</span>';
+    if (!a.checks) return '<span class="muted">brak danych</span>';
+    var label = (a.pct !== null && a.pct !== undefined) ? (a.pct + '%') : '—';
+    return '<div class="avail-cell"><canvas class="avail-chart" data-avail="' + idx + '"></canvas><span class="muted">' + esc(label) + '</span></div>';
+  }
+
+  var monitorAvailData = {};
+
+  function renderMonitor(j) {
+    var list = (j && j.devices) || [];
+    var manual = (j && j.manual) || [];
+    if (!list.length && !manual.length) {
+      $('monitorResults').innerHTML = '<div class="empty">Brak skonfigurowanych urządzeń do monitorowania.</div>';
+      return;
+    }
+    monitorAvailData = {};
+    var html = '';
+    if (list.length) {
+      html += '<div class="tablewrap"><table><thead><tr>' +
+        '<th>Urządzenie Tuya</th><th>IP</th><th>1. Komunikacja z IP</th><th>2. Dane / pomiary</th><th>Ostatni pomiar</th><th>Dostępność 24 h</th><th>Odczyt</th>' +
+        '</tr></thead><tbody>';
+      list.forEach(function (r, idx) {
+        var ipCell;
+        if (r.monitor_ip === false) ipCell = '<span class="badge off">WYŁĄCZONE</span>';
+        else ipCell = ipResultCell(r, j) + ' <span class="muted">(ping)</span>';
+        var dataCell;
+        if (r.monitor_data === false) {
+          dataCell = '<span class="badge off">WYŁĄCZONE</span>';
+        } else if (r.sample_ok) {
+          dataCell = '<span class="badge online">OK</span> <span class="muted">' + esc(r.samples) + ' próbek, limit ' + esc(Math.round(r.max_sample_age_seconds)) + ' s</span>';
+        } else if (r.sample_age_seconds === null || r.sample_age_seconds === undefined) {
+          dataCell = '<span class="badge err">BRAK</span> <span class="muted">brak pomiarów</span>';
+        } else {
+          dataCell = '<span class="badge err">BRAK</span> <span class="muted">ostatni ' + esc(fmtAge(r.sample_age_seconds)) + ' temu (limit ' + esc(Math.round(r.max_sample_age_seconds)) + ' s)</span>';
+        }
+        var readCell;
+        if (r.monitor_data === false) {
+          readCell = '<span class="mon-disabled">wyłączone</span>';
+        } else if (r.online) {
+          readCell = '<span class="badge online">ONLINE</span> ' + (r.on ? 'WŁ' : 'WYŁ') +
+            (r.power_w !== null && r.power_w !== undefined ? ' · ' + esc(fmt(r.power_w, 'W', 1)) : '');
+        } else {
+          readCell = '<span class="badge err">OFFLINE</span>' + (r.online_error ? ' <span class="muted">' + esc(r.online_error) + '</span>' : '');
+        }
+        var aid = 't' + idx;
+        monitorAvailData[aid] = r.avail || null;
+        html += '<tr>' +
+          '<td><b>' + esc(r.name) + '</b></td>' +
+          '<td class="mono">' + esc(r.ip || '—') + '</td>' +
+          '<td>' + ipCell + '</td>' +
+          '<td>' + dataCell + '</td>' +
+          '<td>' + (r.monitor_data === false ? '—' : (r.last_sample_ts ? esc(fmtAge(r.sample_age_seconds)) + ' temu' : '—')) + '</td>' +
+          '<td>' + availCellHtml(r, aid) + '</td>' +
+          '<td>' + readCell + '</td>' +
+          '</tr>';
+      });
+      html += '</tbody></table></div>';
+    }
+    if (manual.length) {
+      html += '<h2 style="margin-top:20px">Urządzenia monitorowane tylko po IP</h2>' +
+        '<div class="tablewrap"><table><thead><tr>' +
+        '<th>Urządzenie</th><th>IP / host</th><th>Sposób monitorowania</th><th>Wynik</th><th>Dostępność 24 h</th>' +
+        '</tr></thead><tbody>';
+      manual.forEach(function (r, idx) {
+        var how = r.method === 'tcp' ? ('TCP port ' + esc(r.port || 80)) : 'Ping (ICMP)';
+        var res = ipResultCell(r, j);
+        var aid = 'm' + idx;
+        monitorAvailData[aid] = r.avail || null;
+        html += '<tr>' +
+          '<td><b>' + esc(r.name) + '</b></td>' +
+          '<td class="mono">' + esc(r.ip || '—') + '</td>' +
+          '<td>' + how + '</td>' +
+          '<td>' + res + '</td>' +
+          '<td>' + availCellHtml(r, aid) + '</td>' +
+          '</tr>';
+      });
+      html += '</tbody></table></div>';
+    } else {
+      html += '<div class="muted" style="margin-top:14px">Brak dodatkowych urządzeń monitorowanych po IP — dodasz je w Ustawieniach (Urządzenia → „Urządzenia monitorowane tylko po IP").</div>';
+    }
+    $('monitorResults').innerHTML = html;
+    var canv = $('monitorResults').querySelectorAll('canvas[data-avail]');
+    for (var i = 0; i < canv.length; i++) {
+      var key = canv[i].getAttribute('data-avail');
+      drawAvailChart(canv[i], monitorAvailData[key]);
+    }
+  }
+
+  var manualMonitors = [];
+  var editingMonitorId = null;
+
+  function syncMonitorForm() {
+    var m = $('mMethod');
+    var p = $('mPort');
+    if (!m || !p) return;
+    p.disabled = m.value !== 'tcp';
+  }
+
+  function resetMonitorForm() {
+    editingMonitorId = null;
+    if ($('mName')) $('mName').value = '';
+    if ($('mIp')) $('mIp').value = '';
+    if ($('mMethod')) $('mMethod').value = 'ping';
+    if ($('mPort')) $('mPort').value = '80';
+    if ($('btnSaveMonitor')) $('btnSaveMonitor').textContent = 'Dodaj urządzenie';
+    if ($('btnCancelMonitor')) $('btnCancelMonitor').hidden = true;
+    syncMonitorForm();
+  }
+
+  function renderMonitorCfgTable() {
+    var tb = $('monitorTbl');
+    if (!tb) return;
+    if (!manualMonitors.length) {
+      tb.innerHTML = '<tr><td colspan="4" class="muted">Brak dodatkowych urządzeń monitorowanych.</td></tr>';
+      return;
+    }
+    var html = '';
+    manualMonitors.forEach(function (m) {
+      var how = m.method === 'tcp' ? ('TCP :' + esc(m.port)) : 'Ping (ICMP)';
+      html += '<tr><td>' + esc(m.name) + '</td><td class="mono">' + esc(m.ip) + '</td><td>' + how + '</td>' +
+        '<td><button class="act" type="button" data-medit="' + esc(m.id) + '">Edytuj</button> ' +
+        '<button class="act danger" type="button" data-mdel="' + esc(m.id) + '">Usuń</button></td></tr>';
+    });
+    tb.innerHTML = html;
+    var eb = tb.querySelectorAll('button[data-medit]');
+    for (var i = 0; i < eb.length; i++) {
+      eb[i].addEventListener('click', function () {
+        var id = this.getAttribute('data-medit');
+        var m = null;
+        for (var k = 0; k < manualMonitors.length; k++) {
+          if (manualMonitors[k].id === id) { m = manualMonitors[k]; break; }
+        }
+        if (!m) return;
+        editingMonitorId = m.id;
+        $('mName').value = m.name || '';
+        $('mIp').value = m.ip || '';
+        $('mMethod').value = m.method === 'tcp' ? 'tcp' : 'ping';
+        $('mPort').value = m.port || 80;
+        syncMonitorForm();
+        $('btnSaveMonitor').textContent = 'Zapisz zmiany';
+        $('btnCancelMonitor').hidden = false;
+        showMsg($('monitorCfgInfo'), 'Edytujesz urządzenie monitorowane.', true);
+      });
+    }
+    var db = tb.querySelectorAll('button[data-mdel]');
+    for (var j = 0; j < db.length; j++) {
+      db[j].addEventListener('click', function () {
+        var id = this.getAttribute('data-mdel');
+        if (!confirm('Usunąć urządzenie monitorowane?')) return;
+        api('/api/monitors/' + encodeURIComponent(id), { method: 'DELETE' })
+          .then(function () { return loadMonitorCfg(); })
+          .then(function () { if (currentTab === 'monitor') loadMonitor(); })
+          .catch(function (e) { showMsg($('monitorCfgInfo'), e.message, false); });
+      });
+    }
+  }
+
+  function loadMonitorCfg() {
+    return api('/api/monitors').then(function (j) {
+      manualMonitors = j.monitors || [];
+      renderMonitorCfgTable();
+    }).catch(function () {});
+  }
+
+  function saveMonitorCfg() {
+    var body = {
+      name: $('mName').value.trim(),
+      ip: $('mIp').value.trim(),
+      method: $('mMethod').value,
+      port: Number($('mPort').value || 80)
+    };
+    if (editingMonitorId) body.id = editingMonitorId;
+    api('/api/monitors', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      .then(function (j) {
+        resetMonitorForm();
+        showMsg($('monitorCfgInfo'), j.updated ? 'Zaktualizowano urządzenie monitorowane.' : 'Dodano urządzenie monitorowane.', true);
+        return loadMonitorCfg();
+      })
+      .then(function () { if (currentTab === 'monitor') loadMonitor(); })
+      .catch(function (e) { showMsg($('monitorCfgInfo'), e.message, false); });
+  }
+
+  function loadMonitor() {
+    var btn = $('btnMonitorRefresh');
+    if (btn) btn.disabled = true;
+    if ($('monitorInfo')) $('monitorInfo').textContent = 'Sprawdzam…';
+    return api('/api/monitor').then(function (j) {
+      renderMonitor(j);
+      var d = new Date();
+      $('monitorInfo').textContent = 'Ostatnie sprawdzenie: ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds());
+    }).catch(function (e) {
+      if ($('monitorInfo')) $('monitorInfo').textContent = 'Błąd: ' + e.message;
+    }).then(function () { if (btn) btn.disabled = false; });
+  }
+
+  function loadAckProblems() {
+    try {
+      var raw = localStorage.getItem(ACK_PROBLEMS_KEY);
+      ackProblems = raw ? (JSON.parse(raw) || {}) : {};
+      if (typeof ackProblems !== 'object' || ackProblems === null) ackProblems = {};
+    } catch (e) { ackProblems = {}; }
+  }
+
+  function saveAckProblems() {
+    try { localStorage.setItem(ACK_PROBLEMS_KEY, JSON.stringify(ackProblems)); } catch (e) {}
+  }
+
+  function updateWarnBadge() {
+    var el = $('warnBadge');
+    var cnt = $('warnCount');
+    if (!el || !cnt) return;
+    var unacked = currentProblems.filter(function (p) { return !ackProblems[p.id]; });
+    if (unacked.length) {
+      el.hidden = false;
+      cnt.textContent = String(unacked.length);
+      el.title = 'Problemy w działaniu systemu (' + unacked.length + '):\n' + unacked.map(function (p) { return '• ' + p.title; }).join('\n');
+    } else {
+      el.hidden = true;
+    }
+  }
+
+  function loadProblems() {
+    return api('/api/problems').then(function (j) {
+      currentProblems = j.problems || [];
+      var present = {};
+      currentProblems.forEach(function (p) { present[p.id] = true; });
+      var changed = false;
+      Object.keys(ackProblems).forEach(function (k) {
+        if (!present[k]) { delete ackProblems[k]; changed = true; }
+      });
+      if (changed) saveAckProblems();
+      updateWarnBadge();
+    }).catch(function () {});
+  }
+
+  function ackProblemsGroup(group) {
+    var changed = false;
+    currentProblems.forEach(function (p) {
+      if (p.group === group && !ackProblems[p.id]) { ackProblems[p.id] = Date.now(); changed = true; }
+    });
+    if (changed) { saveAckProblems(); updateWarnBadge(); }
   }
 
   function renderDevices() {
@@ -1944,17 +2346,20 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
   function renderAdminTable() {
     var tb = $('tblBody');
     if (!config.length) {
-      tb.innerHTML = '<tr><td colspan="6" class="muted">Brak zapisanych urządzeń.</td></tr>';
+      tb.innerHTML = '<tr><td colspan="7" class="muted">Brak zapisanych urządzeń.</td></tr>';
       return;
     }
     var html = '';
     config.forEach(function (dev) {
+      var monIp = dev.monitor_ip !== false;
+      var monData = dev.monitor_data !== false;
       html += '<tr>' +
         '<td>' + esc(dev.name) + '</td>' +
         '<td class="mono">' + esc(dev.id) + '</td>' +
         '<td class="mono">' + esc(dev.ip) + '</td>' +
         '<td>' + esc(dev.version) + '</td>' +
         '<td>' + esc(dev.dp) + '</td>' +
+        '<td>' + (monIp ? 'IP' : '—') + (monData ? ' + dane' : '') + '</td>' +
         '<td style="white-space:nowrap">' +
           '<button class="act" data-edit="' + esc(dev.id) + '" type="button">Edytuj</button> ' +
           '<button class="act danger" data-del="' + esc(dev.id) + '" type="button">Usuń</button>' +
@@ -1998,6 +2403,8 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     $('fKey').value = dev.key || '';
     $('fVersion').value = (dev.version === '3.4' || dev.version === '3.5') ? dev.version : '3.3';
     $('fDp').value = dev.dp || '1';
+    $('fMonitorIp').checked = dev.monitor_ip !== false;
+    $('fMonitorData').checked = dev.monitor_data !== false;
   }
 
   function applyFieldLock(locked) {
@@ -2019,7 +2426,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     $('unlockRow').hidden = true;
     $('btnCancel').hidden = true;
     $('editTitle').textContent = 'Dodaj / edytuj urządzenie';
-    fillForm(dev || { id: '', name: '', ip: '', key: '', version: '3.3', dp: '1' });
+    fillForm(dev || { id: '', name: '', ip: '', key: '', version: '3.3', dp: '1', monitor_ip: true, monitor_data: true });
   }
 
   function enterEditMode(dev) {
@@ -2042,7 +2449,9 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
       ip: (found && found.ip) || dev.ip,
       key: dev.key,
       version: (found && (found.version === '3.4' || found.version === '3.5')) ? found.version : (dev.version || '3.3'),
-      dp: dev.dp || '1'
+      dp: dev.dp || '1',
+      monitor_ip: dev.monitor_ip !== false,
+      monitor_data: dev.monitor_data !== false
     });
     $('fUnlock').checked = false;
     applyFieldLock(false);
@@ -2089,7 +2498,9 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
       ip: $('fIp').value.trim(),
       key: $('fKey').value.trim(),
       version: $('fVersion').value,
-      dp: $('fDp').value.trim() || '1'
+      dp: $('fDp').value.trim() || '1',
+      monitor_ip: !!$('fMonitorIp').checked,
+      monitor_data: !!$('fMonitorData').checked
     };
     var oldId = editingId;
     if (oldId) {
@@ -2263,7 +2674,24 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
   }
 
   $('tabDevices').addEventListener('click', function () { setTab('devices'); });
+  $('tabMonitor').addEventListener('click', function () { setTab('monitor'); });
   $('tabAdmin').addEventListener('click', function () { setTab('admin'); });
+  $('adminTabDevices').addEventListener('click', function () { setAdminTab('devices'); });
+  $('adminTabOptions').addEventListener('click', function () { setAdminTab('options'); });
+  $('adminTabAppearance').addEventListener('click', function () { setAdminTab('appearance'); });
+  $('warnBadge').addEventListener('click', function (e) {
+    e.stopPropagation();
+    var d = $('menuDrop');
+    d.hidden = !d.hidden;
+    $('btnMenu').classList.toggle('open', !d.hidden);
+  });
+  $('btnMonitorRefresh').addEventListener('click', function () { loadMonitor(); });
+  $('mMethod').addEventListener('change', syncMonitorForm);
+  $('btnSaveMonitor').addEventListener('click', saveMonitorCfg);
+  $('btnCancelMonitor').addEventListener('click', function () {
+    resetMonitorForm();
+    showMsg($('monitorCfgInfo'), 'Anulowano edycję.', true);
+  });
   $('btnMenu').addEventListener('click', function (e) {
     e.stopPropagation();
     var d = $('menuDrop');
@@ -2557,17 +2985,27 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
   });
 
   loadLayout();
+  loadAckProblems();
   updateLayoutModeBtn();
+  setAdminTab('devices');
   loadConfig().then(function () {
     loadSettings();
+    loadMonitorCfg();
     loadStatus();
     loadHeating();
+    loadProblems();
     api('/api/health').then(function (j) {
       if (j.version) $('appVersion').textContent = 'v' + j.version;
     }).catch(function () {});
     timer = setInterval(function () {
       if (!document.hidden) { loadStatus(); loadHeating(); }
     }, 5000);
+    setInterval(function () {
+      if (!document.hidden) loadProblems();
+    }, 10000);
+    setInterval(function () {
+      if (!document.hidden && currentTab === 'monitor') loadMonitor();
+    }, 10000);
     setInterval(function () {
       if (document.hidden) return;
       config.forEach(function (dev) {

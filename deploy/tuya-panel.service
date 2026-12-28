@@ -13,7 +13,6 @@ RestartSec=5
 Environment=TUYA_PANEL_HOST=0.0.0.0
 Environment=TUYA_PANEL_PORT=8090
 Environment=TUYA_DATA_DIR=/opt/TUYA-RPI/data
-NoNewPrivileges=true
 PrivateTmp=true
 
 [Install]
