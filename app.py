@@ -22,7 +22,7 @@ except ImportError:
 import tuya_proto
 from tuya_proto import TuyaClient, TuyaError, energy_from_dps
 
-VERSION = "0.3.5"
+VERSION = "0.3.7"
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(BASE_DIR, "web")
 DATA_DIR = os.environ.get("TUYA_DATA_DIR", os.path.join(BASE_DIR, "data"))
@@ -128,7 +128,7 @@ def save_offsets(data):
 
 
 def load_settings():
-    default = {"sample_seconds": SAMPLE_SECONDS, "theme": "dark", "accent": "#2dd4bf", "background": "", "title": "TUYA-RPI", "panel_alpha": 100}
+    default = {"sample_seconds": SAMPLE_SECONDS, "theme": "dark", "accent": "#2dd4bf", "background": "", "title": "TUYA-RPI", "panel_alpha": 100, "clock_type": "digital"}
     try:
         with open(SETTINGS_FILE, "r", encoding="utf-8") as f:
             data = json.load(f)
@@ -169,6 +169,9 @@ def load_settings():
         out["panel_alpha"] = pa
     except Exception:
         pass
+    clock_type = data.get("clock_type")
+    if clock_type in ("digital", "analog"):
+        out["clock_type"] = clock_type
     return out
 
 
@@ -1680,6 +1683,11 @@ class Handler(BaseHTTPRequestHandler):
                         self._json(400, {"ok": False, "error": "panel_alpha musi byc w zakresie 0..100"})
                         return
                     cur["panel_alpha"] = pa
+                if "clock_type" in data:
+                    if data.get("clock_type") not in ("digital", "analog"):
+                        self._json(400, {"ok": False, "error": "clock_type musi byc digital lub analog"})
+                        return
+                    cur["clock_type"] = data.get("clock_type")
                 if "title" in data:
                     title = data.get("title")
                     if not isinstance(title, str) or not (1 <= len(title.strip()) <= 25):
