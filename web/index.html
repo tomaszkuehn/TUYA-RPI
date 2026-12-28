@@ -294,6 +294,14 @@ button.act:disabled { opacity: 0.5; cursor: wait; }
 .bigchart-table td.num, .bigchart-table th.num { text-align: right; }
 .avail-cell { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .mon-disabled { color: var(--muted); font-style: italic; }
+.monitor-card { cursor: pointer; }
+.monitor-card .row { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.monitor-card .name { font-size: 17px; font-weight: 600; }
+.mon-indicator-wrap { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 8px 6px; }
+.mon-indicator { width: 36px; height: 36px; border-radius: 50%; display: block; background: #22c55e; box-shadow: 0 0 10px rgba(34,197,94,.55); border: 2px solid rgba(255,255,255,.35); }
+.mon-indicator.bad { background: #ef4444; box-shadow: 0 0 10px rgba(239,68,68,.6); }
+.mon-label { font-size: 14px; font-weight: 700; color: var(--text); text-align: center; }
+.mon-label.bad { color: var(--err); }
 .mon-name { display: flex; align-items: center; gap: 8px; }
 .mon-switch { position: relative; display: inline-block; width: 34px; height: 18px; flex: none; cursor: pointer; }
 .mon-switch input { opacity: 0; width: 0; height: 0; }
@@ -520,6 +528,17 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
           <div class="chartlbl">Grzanie (24 h) — <span id="heatBarsInfo" class="muted"></span></div>
           <canvas id="heatBarsChart" class="hourly"></canvas>
         </div>
+      </div>
+      <span class="tile-resize" title="Zmień rozmiar"></span>
+    </div>
+    <div id="monitorCard" class="card monitor-card" role="button" tabindex="0" title="Przejdź do monitoringu">
+      <div class="row">
+        <div class="name">Monitoring</div>
+        <span class="tile-tools"><span class="tile-grip" title="Przeciągnij kafelek">⠿</span></span>
+      </div>
+      <div class="mon-indicator-wrap">
+        <span id="monIndicator" class="mon-indicator"></span>
+        <span id="monLabel" class="mon-label">Bez zakłóceń</span>
       </div>
       <span class="tile-resize" title="Zmień rozmiar"></span>
     </div>
@@ -802,12 +821,15 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     for (var i = 0; i < cards.length; i++) {
       out.push({ el: cards[i], key: 'dev:' + cards[i].getAttribute('data-id'), defH: 280 });
     }
+    var mc = $('monitorCard');
+    if (mc) out.push({ el: mc, key: 'monitor', defH: 160 });
     return out;
   }
 
   function cardLayoutKey(card) {
     if (!card) return null;
     if (card.id === 'heatingCard') return 'heat';
+    if (card.id === 'monitorCard') return 'monitor';
     var id = card.getAttribute('data-id');
     return id ? 'dev:' + id : null;
   }
@@ -1000,6 +1022,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
   function isCardDetailsOpen(card) {
     if (!card) return false;
     if (card.id === 'heatingCard') return heatOpen;
+    if (card.id === 'monitorCard') return false;
     var id = card.getAttribute('data-id');
     return id ? !!getUi(id).open : false;
   }
@@ -1817,6 +1840,23 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     }
   }
 
+  function updateMonitorTile() {
+    var ind = $('monIndicator');
+    var lbl = $('monLabel');
+    if (!ind || !lbl) return;
+    var monProbs = currentProblems.filter(function (p) { return p.group === 'monitor'; });
+    var bad = monProbs.length > 0;
+    ind.className = 'mon-indicator' + (bad ? ' bad' : '');
+    lbl.className = 'mon-label' + (bad ? ' bad' : '');
+    lbl.textContent = bad ? 'Uwaga problem' : 'Bez zakłóceń';
+    var card = $('monitorCard');
+    if (card) {
+      card.title = bad
+        ? 'Problemy monitoringu (' + monProbs.length + '):\n' + monProbs.map(function (p) { return '• ' + p.title; }).join('\n')
+        : 'Monitoring — brak zakłóceń. Kliknij, aby otworzyć.';
+    }
+  }
+
   function loadProblems() {
     return api('/api/problems').then(function (j) {
       currentProblems = j.problems || [];
@@ -1828,6 +1868,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
       });
       if (changed) saveAckProblems();
       updateWarnBadge();
+      updateMonitorTile();
     }).catch(function () {});
   }
 
@@ -2999,6 +3040,13 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     var d = $('menuDrop');
     d.hidden = !d.hidden;
     $('btnMenu').classList.toggle('open', !d.hidden);
+  });
+  $('monitorCard').addEventListener('click', function () {
+    if (suppressClick) return;
+    setTab('monitor');
+  });
+  $('monitorCard').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setTab('monitor'); }
   });
   $('btnMonitorRefresh').addEventListener('click', function () { loadMonitor(); });
   $('mMethod').addEventListener('change', syncMonitorForm);
