@@ -165,6 +165,9 @@ button.gear:hover, button.gear.open { background: var(--accent); border-color: v
 }
 .dropdown button:hover { background: var(--panel2); }
 .dropdown button.active { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; }
+#menuScreens { display: flex; flex-direction: column; gap: 4px; }
+.menu-sep { height: 1px; background: var(--border); margin: 4px 2px; }
+.screen-title { color: var(--accent); font-size: 20px; font-weight: 700; letter-spacing: .5px; margin-right: 6px; }
 main { padding: 20px; margin: 0 auto; }
 #viewAdmin { max-width: 1400px; margin: 0 auto; }
 #viewMonitor { max-width: 1400px; margin: 0 auto; }
@@ -509,19 +512,23 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     <span id="warnBadge" class="warn-badge" hidden title="Problemy w działaniu systemu">⚠ <span id="warnCount">0</span></span>
     <button id="btnMenu" class="gear" type="button" aria-label="Menu" title="Menu">☰</button>
     <div id="menuDrop" class="dropdown" hidden>
-      <button id="tabDevices" type="button">Kontrola</button>
-      <button id="tabScreens" type="button">Ekrany</button>
-      <button id="tabMonitor" type="button">Monitoring</button>
+      <div id="menuScreens"></div>
+      <div class="menu-sep"></div>
       <button id="tabAdmin" type="button">Ustawienia</button>
     </div>
   </div>
 </header>
 <main>
-  <section id="viewDevices">
+  <section id="viewDevices" hidden>
     <div class="toolbar">
-      <button id="btnRefresh" class="act primary" type="button">Odśwież stan</button>
+      <button id="btnRefresh" class="act primary" type="button">Odswiez stan</button>
+      <span id="controlInfo" class="muted"></span>
+    </div>
+    <div id="controlScreen" class="grid"></div>
+    <div id="legacyDashboard" hidden>
+    <div class="toolbar">
       <button id="btnLayoutMode" class="act" type="button">Widok listy</button>
-      <button id="btnLayoutReset" class="act" type="button">Reset układu</button>
+      <button id="btnLayoutReset" class="act" type="button">Reset ukladu</button>
     </div>
     <div id="dashboard" class="dash-free">
     <div id="heatingCard" class="card heating-card">
@@ -577,13 +584,12 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     </div>
     <div id="devices" class="grid"></div>
     </div>
+    </div>
   </section>
 
   <section id="viewScreens" hidden>
     <div class="toolbar">
-      <label class="field" style="flex-direction:row;align-items:center;gap:8px;margin:0">Ekran
-        <select id="screenSel"></select>
-      </label>
+      <span id="screenName" class="screen-title"></span>
       <button id="btnScreenRefresh" class="act primary" type="button">Odswiez</button>
       <span id="screenInfo" class="muted"></span>
     </div>
@@ -622,6 +628,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
               <option value="devmon">Monitoring urzadzenia Tuya</option>
               <option value="clock">Zegar</option>
               <option value="heating">Ogrzewanie</option>
+              <option value="monstatus">Status monitoringu (zielony/czerwony)</option>
             </select>
           </label>
           <label class="field">Nazwa modulu
@@ -724,7 +731,10 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
             </select>
           </label>
           <label class="field">Wartosc
-            <input id="actValue" type="text" autocomplete="off" placeholder="np. true / 100">
+            <input id="actValue" type="text" autocomplete="off" placeholder="np. true / 100" list="actValueList">
+            <datalist id="actValueList"></datalist>
+            <select id="actValueSel" hidden></select>
+            <span id="actValueHint" class="muted"></span>
           </label>
         </div>
         <div id="actTimeFields" class="formgrid" style="margin-top:12px" hidden>
@@ -754,6 +764,9 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
               <option value="toggle">Przelacz</option>
             </select>
           </label>
+          <label class="field">Opoznienie czasowe (sekundy, 0 = od razu)
+            <input id="actDelay" type="number" min="0" max="86400" step="1" value="0" autocomplete="off">
+          </label>
         </div>
         <div class="toolbar" style="margin-top:14px;margin-bottom:0">
           <button id="btnSaveAction" class="act primary" type="button">Zapisz akcje</button>
@@ -775,7 +788,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     <div id="adminPanelScreens" hidden>
       <div class="card">
         <h2>Dodaj / edytuj ekran</h2>
-        <p class="muted">Ekran sklada sie z wybranych, skonfigurowanych modulow.</p>
+        <p class="muted">Ekran sklada sie z wybranych, skonfigurowanych modulow. Ekran „Kontrola" (id <span class="mono">screen-control</span>) jest wyswietlany w zakladce Kontrola.</p>
         <div class="formgrid">
           <label class="field">Nazwa ekranu
             <input id="scrName" type="text" maxlength="60" autocomplete="off" placeholder="np. Salon">
@@ -1019,6 +1032,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
   var editingActionId = null;
   var editingScreenId = null;
   var currentScreenId = '';
+  var currentSlug = '';
   var heatOpen = false;
   var heatData = null;
   var heatKey = '';
@@ -1506,21 +1520,17 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
   }
 
   function setTab(which) {
-    $('tabDevices').className = which === 'devices' ? 'active' : '';
-    $('tabScreens').className = which === 'screens' ? 'active' : '';
-    $('tabMonitor').className = which === 'monitor' ? 'active' : '';
-    $('tabAdmin').className = which === 'admin' ? 'active' : '';
-    $('viewDevices').hidden = which !== 'devices';
-    $('viewScreens').hidden = which !== 'screens';
-    $('viewMonitor').hidden = which !== 'monitor';
-    $('viewAdmin').hidden = which !== 'admin';
-    $('menuDrop').hidden = true;
-    $('btnMenu').classList.remove('open');
+    if (which !== 'screens' && which !== 'admin') which = 'screens';
+    if ($('tabAdmin')) $('tabAdmin').className = which === 'admin' ? 'active' : '';
+    if ($('viewDevices')) $('viewDevices').hidden = true;
+    if ($('viewScreens')) $('viewScreens').hidden = which !== 'screens';
+    if ($('viewMonitor')) $('viewMonitor').hidden = true;
+    if ($('viewAdmin')) $('viewAdmin').hidden = which !== 'admin';
+    if ($('menuDrop')) $('menuDrop').hidden = true;
+    if ($('btnMenu')) $('btnMenu').classList.remove('open');
     currentTab = which;
     if (which === 'admin') setAdminTab(currentAdminTab || 'devices');
-    if (which === 'monitor') { ackProblemsGroup('monitor'); loadMonitor(); }
-    if (which === 'devices') ackProblemsGroup('control');
-    if (which === 'screens') loadScreensView();
+    if (which === 'screens') { markMenuScreens(); loadScreensView(); }
   }
 
   function setAdminTab(which) {
@@ -3411,7 +3421,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
   }
 
   function moduleTypeName(t) {
-    var map = { tuya: 'Urzadzenie Tuya', devmon: 'Monitoring Tuya', ipmon: 'Monitoring IP', clock: 'Zegar', heating: 'Ogrzewanie' };
+    var map = { tuya: 'Urzadzenie Tuya', devmon: 'Monitoring Tuya', ipmon: 'Monitoring IP', clock: 'Zegar', heating: 'Ogrzewanie', monstatus: 'Status monitoringu' };
     return map[t] || t;
   }
 
@@ -3604,10 +3614,93 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
   var MODULE_FIELDS = {
     tuya: [['online', 'online'], ['on', 'on'], ['power_w', 'power_w'], ['voltage_v', 'voltage_v'], ['current_a', 'current_a'], ['energy_kwh', 'energy_kwh']],
     devmon: [['ip_state', 'ip_state'], ['ip_ok', 'ip_ok'], ['sample_ok', 'sample_ok'], ['problem', 'problem'], ['online', 'online'], ['power_w', 'power_w']],
-    ipmon: [['ip_state', 'ip_state'], ['ip_ok', 'ip_ok'], ['ip_ms', 'ip_ms'], ['problem', 'problem']],
+    ipmon: [['ip_state', 'ip_state'], ['ip_ok', 'ip_ok'], ['ip_ms', 'ip_ms'], ['problem', 'problem'], ['method', 'method']],
     clock: [['time', 'time'], ['hour', 'hour'], ['minute', 'minute'], ['weekday', 'weekday']],
-    heating: [['online', 'online'], ['temp_c', 'temp_c'], ['heating', 'heating'], ['heat_on_c', 'heat_on_c'], ['heat_off_c', 'heat_off_c']]
+    heating: [['online', 'online'], ['temp_c', 'temp_c'], ['heating', 'heating'], ['heat_on_c', 'heat_on_c'], ['heat_off_c', 'heat_off_c']],
+    monstatus: [['ok', 'ok'], ['problems', 'problems'], ['problem', 'problem']]
   };
+  var FIELD_ENUMS = {
+    on: [['true', 'true (wlaczone)'], ['false', 'false (wylaczone)']],
+    online: [['true', 'true'], ['false', 'false']],
+    ip_ok: [['true', 'true'], ['false', 'false']],
+    sample_ok: [['true', 'true'], ['false', 'false']],
+    problem: [['true', 'true (problem)'], ['false', 'false (brak problemu)']],
+    heating: [['true', 'true (grzanie)'], ['false', 'false']],
+    ip_state: [['ok', 'ok'], ['pending', 'pending'], ['retry', 'retry'], ['fail', 'fail'], ['disabled', 'disabled']],
+    method: [['ping', 'ping'], ['tcp', 'tcp']],
+    weekday: [['0', '0 - Pon'], ['1', '1 - Wt'], ['2', '2 - Sr'], ['3', '3 - Czw'], ['4', '4 - Pt'], ['5', '5 - Sob'], ['6', '6 - Nd']]
+  };
+  var FIELD_HINTS = {
+    power_w: ['0', '10', '50', '100', '500', '1000'],
+    voltage_v: ['200', '216', '230', '240'],
+    current_a: ['0', '0.5', '1', '5', '10'],
+    energy_kwh: ['0', '0.5', '1', '5', '10'],
+    ip_ms: ['100', '500', '1000', '2000'],
+    temp_c: ['16', '18', '20', '22', '24'],
+    heat_on_c: ['18', '20', '22'],
+    heat_off_c: ['16', '18', '20'],
+    hour: ['0', '6', '12', '18', '23'],
+    minute: ['0', '15', '30', '45'],
+    time: ['07:00', '12:00', '18:00', '22:00']
+  };
+
+  function syncActValue() {
+    var fs = $('actField');
+    var op = $('actOp');
+    var inp = $('actValue');
+    var sel = $('actValueSel');
+    var list = $('actValueList');
+    var hint = $('actValueHint');
+    if (!fs || !op || !inp || !sel) return;
+    var field = fs.value;
+    var opv = op.value;
+    if (opv === 'truthy' || opv === 'falsy') {
+      inp.hidden = true;
+      sel.hidden = true;
+      if (list) list.innerHTML = '';
+      if (hint) hint.textContent = 'Operator nie wymaga wartosci';
+      return;
+    }
+    if (hint) hint.textContent = '';
+    var enums = FIELD_ENUMS[field];
+    if (enums) {
+      var cur = inp.value;
+      var html = '';
+      enums.forEach(function (e) {
+        html += '<option value="' + esc(e[0]) + '">' + esc(e[1]) + '</option>';
+      });
+      sel.innerHTML = html;
+      var found = false;
+      for (var i = 0; i < sel.options.length; i++) {
+        if (sel.options[i].value === cur) { found = true; break; }
+      }
+      if (found) sel.value = cur;
+      else sel.value = enums[0][0];
+      sel.hidden = false;
+      inp.hidden = true;
+      inp.value = sel.value;
+      if (list) list.innerHTML = '';
+      return;
+    }
+    sel.hidden = true;
+    inp.hidden = false;
+    var vals = FIELD_HINTS[field] ? FIELD_HINTS[field].slice() : [];
+    var src = $('actSource');
+    if (src) {
+      var m = moduleStateMap[src.value];
+      var st = (m && m.state) ? m.state : {};
+      var cv = st[field];
+      if (cv !== undefined && cv !== null) {
+        var sv = String(cv);
+        if (vals.indexOf(sv) < 0) vals.unshift(sv);
+      }
+    }
+    var uniq = [];
+    vals.forEach(function (v) { if (uniq.indexOf(v) < 0) uniq.push(v); });
+    if (list) {
+      list.innerHTML = uniq.map(function (v) { return '<option value="' + esc(v) + '"></option>'; }).join('');
+    }
+  }
 
   function fillActFields(preserve) {
     var sel = $('actSource');
@@ -3628,6 +3721,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
       for (var i = 0; i < fsel.options.length; i++) if (fsel.options[i].value === cur) found = true;
       if (found) fsel.value = cur;
     }
+    syncActValue();
   }
 
   function renderModuleSelectors() {
@@ -3677,6 +3771,8 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     (a.actions || []).forEach(function (x) {
       parts.push(moduleNameById(x.module_id) + ': ' + (actNames[x.action] || x.action));
     });
+    var delay = Number(a.delay_seconds || 0);
+    if (delay > 0) parts.push('po ' + delay + ' s');
     return parts.join('; ');
   }
 
@@ -3726,10 +3822,12 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     var days = document.querySelectorAll('.act-day');
     for (var i = 0; i < days.length; i++) days[i].checked = true;
     if ($('actAction')) $('actAction').value = 'on';
+    if ($('actDelay')) $('actDelay').value = '0';
     if ($('btnSaveAction')) $('btnSaveAction').textContent = 'Zapisz akcje';
     if ($('btnCancelAction')) $('btnCancelAction').hidden = true;
     syncActForm();
     fillActFields();
+    syncActValue();
   }
 
   function loadActionsAdmin() {
@@ -3769,7 +3867,9 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     var first = (a.actions || [])[0] || {};
     $('actTarget').value = first.module_id || '';
     $('actAction').value = first.action || 'on';
+    $('actDelay').value = a.delay_seconds !== undefined && a.delay_seconds !== null ? a.delay_seconds : 0;
     syncActForm();
+    syncActValue();
     $('btnSaveAction').textContent = 'Zapisz zmiany';
     $('btnCancelAction').hidden = false;
     showMsg($('actInfo'), 'Edytujesz akcje.', true);
@@ -3780,6 +3880,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     var body = {
       name: $('actName').value.trim(),
       enabled: !!$('actEnabled').checked,
+      delay_seconds: Number($('actDelay') ? $('actDelay').value || 0 : 0),
       actions: [{ module_id: $('actTarget').value, action: $('actAction').value }]
     };
     if (editingActionId) body.id = editingActionId;
@@ -3831,9 +3932,9 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     screensList.forEach(function (s) {
       var names = [];
       (s.modules || []).forEach(function (id) { names.push(moduleNameById(id)); });
-      html += '<tr><td><b>' + esc(s.name) + '</b></td><td>' + esc(names.join(', ') || '-') + '</td>' +
+      html += '<tr><td><b>' + esc(s.name) + '</b>' + (s.id === 'screen-control' ? ' <span class="badge online">KONTROLA</span>' : '') + '</td><td>' + esc(names.join(', ') || '-') + '</td>' +
         '<td><button class="act" type="button" data-scr-edit="' + esc(s.id) + '">Edytuj</button> ' +
-        '<button class="act danger" type="button" data-scr-del="' + esc(s.id) + '">Usun</button></td></tr>';
+        (s.id === 'screen-control' ? '' : '<button class="act danger" type="button" data-scr-del="' + esc(s.id) + '">Usun</button>') + '</td></tr>';
     });
     tb.innerHTML = html;
     var eb = tb.querySelectorAll('button[data-scr-edit]');
@@ -3865,7 +3966,8 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     }).then(function (j) {
       screensList = j.screens || [];
       renderScreensTable();
-      renderScreenModulesBox([]);
+      resetScreenForm();
+      renderMenuScreens();
     }).catch(function (e) { showMsg($('scrInfo'), e.message, false); });
   }
 
@@ -3898,27 +4000,75 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
       .catch(function (e) { showMsg($('scrInfo'), e.message, false); });
   }
 
-  function loadScreensView() {
-    return api('/api/screens').then(function (j) {
-      screensList = j.screens || [];
-      var sel = $('screenSel');
-      var prev = currentScreenId || (sel ? sel.value : '');
-      var exists = false;
-      screensList.forEach(function (s) { if (s.id === prev) exists = true; });
-      if (!exists) prev = screensList.length ? screensList[0].id : '';
-      currentScreenId = prev;
-      if (sel) {
-        var html = '';
-        if (!screensList.length) html = '<option value="">(brak ekranow)</option>';
-        else screensList.forEach(function (s) { html += '<option value="' + esc(s.id) + '">' + esc(s.name) + '</option>'; });
-        sel.innerHTML = html;
-        sel.value = currentScreenId;
-      }
-      if (!currentScreenId) {
-        $('screenDash').innerHTML = '<div class="empty">Brak zdefiniowanych ekranow. Dodaj ekran w Ustawienia -> Ekrany.</div>';
-        if ($('screenInfo')) $('screenInfo').textContent = '';
+  function slugFromLocation() {
+    var p = (window.location.pathname || '/').replace(/^\/+/, '').replace(/\/+$/, '');
+    if (!p || p === 'index.html') {
+      try { history.replaceState(null, '', '/kontrola'); } catch (e) {}
+      return 'kontrola';
+    }
+    try { return decodeURIComponent(p.split('/')[0]); } catch (e) { return p.split('/')[0]; }
+  }
+
+  function markMenuScreens() {
+    var btns = document.querySelectorAll('#menuScreens button[data-menu-screen]');
+    for (var i = 0; i < btns.length; i++) {
+      var slug = btns[i].getAttribute('data-menu-screen');
+      btns[i].className = (currentTab === 'screens' && slug === currentSlug) ? 'active' : '';
+    }
+  }
+
+  function renderMenuScreens() {
+    var box = $('menuScreens');
+    if (!box) return;
+    var html = '';
+    screensList.forEach(function (s) {
+      html += '<button type="button" data-menu-screen="' + esc(s.slug || '') + '">' + esc(s.name || s.slug || '') + '</button>';
+    });
+    if (!html) html = '<button type="button" disabled>Brak ekranow</button>';
+    box.innerHTML = html;
+    var btns = box.querySelectorAll('button[data-menu-screen]');
+    for (var i = 0; i < btns.length; i++) {
+      btns[i].addEventListener('click', function () {
+        openScreenSlug(this.getAttribute('data-menu-screen'));
+      });
+    }
+    markMenuScreens();
+  }
+
+  function openScreenSlug(slug) {
+    if (!slug) return;
+    var path = '/' + encodeURIComponent(slug);
+    if (window.location.pathname !== path) {
+      try {
+        history.pushState({ screen: slug }, '', path);
+      } catch (e) {
+        window.location.href = path;
         return;
       }
+    }
+    setTab('screens');
+  }
+
+  function loadScreensView() {
+    var slug = slugFromLocation();
+    return api('/api/screens').then(function (j) {
+      screensList = j.screens || [];
+      renderMenuScreens();
+      var scr = null;
+      screensList.forEach(function (s) { if ((s.slug || '') === slug) scr = s; });
+      if (!scr) {
+        currentScreenId = '';
+        currentSlug = slug;
+        $('screenDash').innerHTML = '<div class="empty">Nie ma ekranu o adresie /' + esc(slug) + '. Wybierz ekran z menu lub utworz go w Ustawienia -> Ekrany.</div>';
+        if ($('screenName')) $('screenName').textContent = '';
+        if ($('screenInfo')) $('screenInfo').textContent = '';
+        markMenuScreens();
+        return;
+      }
+      currentScreenId = scr.id;
+      currentSlug = scr.slug || slug;
+      if ($('screenName')) $('screenName').textContent = scr.name || '';
+      markMenuScreens();
       return refreshScreenView();
     }).catch(function (e) {
       if ($('screenInfo')) $('screenInfo').textContent = 'Blad: ' + e.message;
@@ -3956,11 +4106,8 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     return '-';
   }
 
-  function renderScreenView() {
-    var box = $('screenDash');
+  function renderScreenInto(box, scr) {
     if (!box) return;
-    var scr = null;
-    for (var i = 0; i < screensList.length; i++) if (screensList[i].id === currentScreenId) { scr = screensList[i]; break; }
     if (!scr) { box.innerHTML = '<div class="empty">Wybierz ekran.</div>'; return; }
     var ids = scr.modules || [];
     if (!ids.length) {
@@ -3983,7 +4130,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
         html += '<div class="card device mod-screen-card" data-screen-mod="' + esc(m.id) + '">' +
           '<div class="row"><div class="name">' + esc(m.name) + '</div><span class="tile-tools">' + badge + '</span></div>' +
           '<div class="ctlbar">' +
-            (disabledMod ? '<span class="muted">modul wylaczony</span>' : '<span class="muted">podwojne klikniecie przelacza</span>') +
+            '<span class="sumlink" role="button" tabindex="0" data-dev-details="' + esc(m.id) + '">Szczegoly &rsaquo;</span>' +
             '<button class="' + btnCls + '" type="button" data-screen-toggle="' + esc(m.id) + '"' + ((online && !disabledMod) ? '' : ' disabled') + '>' +
             '<span class="dot"></span><span class="ptxt">' + esc(btnTxt) + '</span></button>' +
           '</div>' +
@@ -4010,6 +4157,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
             (m.type === 'devmon' ? '<div class="tile"><div class="lbl">Online</div><div class="val">' + (st.online === true ? 'TAK' : (st.online === false ? 'NIE' : '-')) + '</div></div>' : '') +
           '</div>' +
           (st.ip_error ? '<div class="mod-meta">' + esc(st.ip_error) + '</div>' : '') +
+          '<div class="ctlbar"><span class="sumlink" role="button" tabindex="0" data-mon-details="' + esc(m.id) + '">Szczegoly &rsaquo;</span></div>' +
           '</div>';
       } else if (m.type === 'clock') {
         html += '<div class="card mod-screen-card" data-screen-mod="' + esc(m.id) + '">' +
@@ -4024,7 +4172,17 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
             '<div class="tile"><div class="lbl">Grzanie</div><div class="val">' + (st.heating ? 'WLACZONE' : 'WYLACZONE') + '</div></div>' +
             '<div class="tile"><div class="lbl">Zalaczenie</div><div class="val">' + esc(fmt(st.heat_on_c, 'C', 1)) + '</div></div>' +
             '<div class="tile"><div class="lbl">Wylaczenie</div><div class="val">' + esc(fmt(st.heat_off_c, 'C', 1)) + '</div></div>' +
-          '</div></div>';
+          '</div>' +
+          '<div class="ctlbar"><span class="sumlink" role="button" tabindex="0" data-heat-details="1">Szczegoly &rsaquo;</span>' +
+          '<button class="act" type="button" data-heat-panel="1">Panel ogrzewania &rsaquo;</button></div>' +
+          '</div>';
+      } else if (m.type === 'monstatus') {
+        var mOk = st.ok !== false && !st.problem && !disabledMod;
+        html += '<div class="card monitor-card mod-screen-card" data-screen-mod="' + esc(m.id) + '">' +
+          '<div class="row"><div class="name">' + esc(m.name) + '</div><span class="tile-tools"><span class="badge ' + (disabledMod ? 'off' : (mOk ? 'online' : 'err')) + '">' + (disabledMod ? 'WYLACZONY' : (mOk ? 'OK' : 'AWARIA')) + '</span></span></div>' +
+          '<div class="mon-indicator-wrap"><span class="mon-indicator' + (mOk ? '' : ' bad') + '"></span><span class="mon-label' + (mOk ? '' : ' bad') + '">' + esc(st.label || (mOk ? 'Bez zaklocen' : 'Uwaga problem')) + '</span></div>' +
+          (st.problems ? '<div class="mod-meta">Problemy monitoringu: ' + esc(st.problems) + '</div>' : '') +
+          '</div>';
       }
     });
     if (!html) html = '<div class="empty">Wybrane moduly nie istnieja. Odswiez ekran w Ustawieniach.</div>';
@@ -4053,7 +4211,225 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
         });
       })(btns[b]);
     }
+    var devDets = box.querySelectorAll('[data-dev-details]');
+    for (var vd = 0; vd < devDets.length; vd++) {
+      (function (el) {
+        var open = function () { openTuyaDetails(el.getAttribute('data-dev-details')); };
+        el.addEventListener('click', open);
+        el.addEventListener('keydown', function (e) {
+          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); }
+        });
+      })(devDets[vd]);
+    }
+    var heatDets = box.querySelectorAll('[data-heat-details]');
+    for (var hd = 0; hd < heatDets.length; hd++) {
+      (function (el) {
+        var open = function () { openHeatingDetails(); };
+        el.addEventListener('click', open);
+        el.addEventListener('keydown', function (e) {
+          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); }
+        });
+      })(heatDets[hd]);
+    }
+    var heatPanels = box.querySelectorAll('[data-heat-panel]');
+    for (var hp = 0; hp < heatPanels.length; hp++) {
+      heatPanels[hp].addEventListener('click', function () {
+        window.open(location.protocol + '//' + location.hostname + '/tmp.html', '_blank');
+      });
+    }
+    var dets = box.querySelectorAll('[data-mon-details]');
+    for (var dd = 0; dd < dets.length; dd++) {
+      (function (el) {
+        var open = function () { openModuleMonitorDetails(el.getAttribute('data-mon-details')); };
+        el.addEventListener('click', open);
+        el.addEventListener('keydown', function (e) {
+          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); }
+        });
+      })(dets[dd]);
+    }
     updateScreenClocks();
+  }
+
+  function closeDetailModal() {
+    var ov = $('detailModal');
+    if (ov && ov.parentNode) ov.parentNode.removeChild(ov);
+  }
+
+  function openTuyaDetails(mid) {
+    var m = moduleStateMap[mid];
+    if (!m) return;
+    var dev = m.device || {};
+    var did = (m.config && m.config.device_id) || dev.id;
+    if (!did) return;
+    closeDetailModal();
+    closeMonitorModal();
+    var ov = document.createElement('div');
+    ov.id = 'detailModal';
+    ov.className = 'modal-overlay';
+    var hoursState = 24;
+    ov.innerHTML = '<div class="modal-box">' +
+      '<div class="modal-head"><h2>' + esc(m.name) + ' - szczegoly</h2><button class="modal-close" id="detailModalClose" type="button">&times;</button></div>' +
+      '<div class="muted">' + esc(dev.name || m.name) + (dev.ip ? ' &middot; ' + esc(dev.ip) : '') + '</div>' +
+      '<div class="chartctl">' +
+        '<span class="muted">Zakres:</span>' +
+        '<button class="range" type="button" data-dhours="1">1 h</button>' +
+        '<button class="range" type="button" data-dhours="6">6 h</button>' +
+        '<button class="range active" type="button" data-dhours="24">24 h</button>' +
+        '<button class="range" type="button" data-dhours="168">7 dni</button>' +
+        '<span class="chartinfo muted"></span>' +
+      '</div>' +
+      '<div class="chartwrap"><div class="chartlbl">Moc (W)</div><canvas class="chart" data-dmetric="power"></canvas></div>' +
+      '<div class="chartwrap"><div class="chartlbl">Napiecie (V) - wartosci usrednione</div><canvas class="chart" data-dmetric="voltage"></canvas></div>' +
+      '<div class="chartwrap"><div class="chartlbl">Prad (A)</div><canvas class="chart" data-dmetric="current"></canvas></div>' +
+      '<div class="chartwrap"><div class="chartlbl">Energia - zuzycie w wybranym zakresie (kWh) <span class="energyinfo muted"></span></div><canvas class="chart" data-dmetric="energy"></canvas></div>' +
+      '<div class="chartwrap"><div class="chartlbl">Wlaczony / wylaczony - ostatnie 24 h</div><canvas class="hourly" data-dmetric="hourly"></canvas></div>' +
+      '</div>';
+    document.body.appendChild(ov);
+    $('detailModalClose').addEventListener('click', closeDetailModal);
+    ov.addEventListener('click', function (e) { if (e.target === ov) closeDetailModal(); });
+    var ranges = ov.querySelectorAll('button[data-dhours]');
+    function mark() {
+      for (var i = 0; i < ranges.length; i++) {
+        var h = Number(ranges[i].getAttribute('data-dhours'));
+        ranges[i].className = 'range' + (h === hoursState ? ' active' : '');
+      }
+    }
+    function load() {
+      api('/api/devices/' + encodeURIComponent(did) + '/history?hours=' + hoursState).then(function (hist) {
+        if ($('detailModal') !== ov) return;
+        var series = hist.samples || [];
+        var tEnd = hist.now || (series.length ? series[series.length - 1][0] : 0);
+        var tStart = (typeof hist.start === 'number') ? hist.start : (tEnd - (hist.hours || 24) * 3600);
+        drawLine(ov.querySelector('canvas[data-dmetric="power"]'), series, 2, '#2dd4bf', 'W', 1, tStart, tEnd);
+        var rangeSec = Math.max(1, tEnd - tStart);
+        var bucketSec = Math.max(300, rangeSec / 60);
+        var vAvg = averageSeries(series, 3, bucketSec, tStart, tEnd);
+        drawLine(ov.querySelector('canvas[data-dmetric="voltage"]'), vAvg.length ? vAvg : series, 3, '#fbbf24', 'V', 1, tStart, tEnd);
+        drawLine(ov.querySelector('canvas[data-dmetric="current"]'), series, 4, '#a78bfa', 'A', 3, tStart, tEnd);
+        drawHourly(ov.querySelector('canvas[data-dmetric="hourly"]'), hist.hourly || [], hist.hourly_start, ov.querySelector('.chartinfo'), hist.energy_hourly || [], hist.load_hourly || []);
+        var er = hist.energy_range || {};
+        drawEnergyBars(ov.querySelector('canvas[data-dmetric="energy"]'), er.buckets || hist.energy_hourly || [], hist.hourly_start, ov.querySelector('.energyinfo'), er.bucket_seconds || 3600);
+      }).catch(function (e) {
+        var info = ov.querySelector('.chartinfo');
+        if (info) info.textContent = 'Blad: ' + e.message;
+      });
+    }
+    for (var r = 0; r < ranges.length; r++) {
+      ranges[r].addEventListener('click', function () {
+        hoursState = Number(this.getAttribute('data-dhours'));
+        mark();
+        load();
+      });
+    }
+    mark();
+    load();
+  }
+
+  function openHeatingDetails() {
+    closeDetailModal();
+    closeMonitorModal();
+    api('/api/heating').then(function (d) {
+      var ov = document.createElement('div');
+      ov.id = 'detailModal';
+      ov.className = 'modal-overlay';
+      ov.innerHTML = '<div class="modal-box">' +
+        '<div class="modal-head"><h2>Ogrzewanie - szczegoly</h2><button class="modal-close" id="detailModalClose" type="button">&times;</button></div>' +
+        '<div class="bigchart-stats">' +
+          '<span>Temperatura: <b>' + esc(fmt(d.temp_c, 'C', 1)) + '</b></span>' +
+          '<span>Grzanie: <b>' + (d.heating ? 'WLACZONE' : 'WYLACZONE') + '</b></span>' +
+          '<span>Zalaczenie: <b>' + esc(fmt(d.heat_on_c, 'C', 1)) + '</b></span>' +
+          '<span>Wylaczenie: <b>' + esc(fmt(d.heat_off_c, 'C', 1)) + '</b></span>' +
+          '<span>Korekta: <b>' + (d.online ? ((d.temp_shift_c >= 0 ? '+' : '') + Number(d.temp_shift_c).toFixed(2) + ' C') : '-') + '</b></span>' +
+        '</div>' +
+        '<div class="chartwrap"><div class="chartlbl">Temperatura (24 h) - <span id="dHeatTempInfo" class="muted"></span></div><canvas id="dHeatTemp" class="chart"></canvas></div>' +
+        '<div class="chartwrap"><div class="chartlbl">Grzanie (24 h) - <span id="dHeatBarsInfo" class="muted"></span></div><canvas id="dHeatBars" class="hourly"></canvas></div>' +
+        '<div class="toolbar" style="margin-top:14px;margin-bottom:0"><button id="dHeatPanel" class="act" type="button">Panel ogrzewania &rsaquo;</button></div>' +
+        '</div>';
+      document.body.appendChild(ov);
+      $('detailModalClose').addEventListener('click', closeDetailModal);
+      ov.addEventListener('click', function (e) { if (e.target === ov) closeDetailModal(); });
+      $('dHeatPanel').addEventListener('click', function () {
+        window.open(location.protocol + '//' + location.hostname + '/tmp.html', '_blank');
+      });
+      var arr = d.temp_arr || [];
+      var nowMin = Math.floor(Date.now() / 60000) * 60;
+      var n = arr.length || 1440;
+      var tStart = nowMin - (n - 1) * 60;
+      var samples = [];
+      for (var i = 0; i < arr.length; i++) {
+        var v = arr[i] / 100;
+        if (v > 5 && v < 60) samples.push([tStart + i * 60, 0, v]);
+      }
+      var hlines = [];
+      if (typeof d.heat_on_c === 'number' && isFinite(d.heat_on_c)) hlines.push({ v: d.heat_on_c, color: '#22c55e', label: 'zalacz ' + d.heat_on_c.toFixed(1) + ' C' });
+      if (typeof d.heat_off_c === 'number' && isFinite(d.heat_off_c)) hlines.push({ v: d.heat_off_c, color: '#f87171', label: 'wylacz ' + d.heat_off_c.toFixed(1) + ' C' });
+      drawLine($('dHeatTemp'), samples, 2, '#f97316', 'C', 1, tStart, nowMin, { hlines: hlines });
+      var ti = $('dHeatTempInfo');
+      if (ti) {
+        if (!samples.length) ti.textContent = 'brak danych';
+        else {
+          var lastT = samples[samples.length - 1][2];
+          ti.textContent = 'teraz ' + lastT.toFixed(1) + ' C' +
+            (typeof d.heat_on_c === 'number' ? ' - zakres ' + d.heat_on_c.toFixed(2) + '-' + (typeof d.heat_off_c === 'number' ? d.heat_off_c.toFixed(2) : '-') + ' C' : '') +
+            (d.manual_stop ? ' - ZATRZYMANE' : '') + (d.manual_pause ? ' - PAUZA' : '') + (d.manual_run ? ' - RECZNY' : '');
+        }
+      }
+      drawHeatBars($('dHeatBars'), d.heat_arr || [], $('dHeatBarsInfo'));
+    }).catch(function (e) { alert('Blad: ' + e.message); });
+  }
+
+  function openModuleMonitorDetails(mid) {
+    var m = moduleStateMap[mid];
+    if (!m) return;
+    var aid = 'mod-' + mid;
+    api('/api/monitor').then(function (j) {
+      var rec = null;
+      if (m.type === 'devmon') {
+        var did = (m.config && m.config.device_id) || (m.device && m.device.id);
+        (j.devices || []).forEach(function (r) { if (r.id === did) rec = r; });
+      } else if (m.type === 'ipmon') {
+        var monId = String((m.config && m.config.monitor_id) || '');
+        (j.manual || []).forEach(function (r) { if (String(r.id) === monId) rec = r; });
+      }
+      if (!rec) { alert('Brak danych monitoringu dla tego modulu.'); return; }
+      monitorAvailData[aid] = rec.avail || null;
+      monitorLatData[aid] = rec.latency || null;
+      var how = m.type === 'ipmon'
+        ? (rec.method === 'tcp' ? ('TCP port ' + (rec.port || 80)) : 'Ping (ICMP)')
+        : ('Urzadzenie Tuya - monitorowanie IP' + (rec.monitor_data !== false ? ' + dane/pomiary' : ''));
+      monitorRowInfo[aid] = { name: rec.name || m.name || mid, ip: rec.ip || '', method: how };
+      closeDetailModal();
+      openMonitorChart(aid);
+    }).catch(function (e) { alert('Blad: ' + e.message); });
+  }
+
+  function renderScreenView() {
+    var box = $('screenDash');
+    if (!box) return;
+    var scr = null;
+    for (var i = 0; i < screensList.length; i++) if (screensList[i].id === currentScreenId) { scr = screensList[i]; break; }
+    renderScreenInto(box, scr);
+  }
+
+  function loadControlScreen() {
+    var info = $('controlInfo');
+    return Promise.all([api('/api/screens'), api('/api/modules?state=1')]).then(function (res) {
+      var screens = res[0].screens || [];
+      modulesList = res[1].modules || [];
+      modulesLoaded = true;
+      moduleStateMap = {};
+      modulesList.forEach(function (m) { moduleStateMap[m.id] = m; });
+      var scr = null;
+      screens.forEach(function (s) { if (s.id === 'screen-control') scr = s; });
+      if (!scr) scr = { id: 'screen-control', name: 'Kontrola', modules: [] };
+      renderScreenInto($('controlScreen'), scr);
+      if (info) {
+        var d = new Date();
+        info.textContent = 'Aktualizacja: ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds());
+      }
+    }).catch(function (e) {
+      if (info) info.textContent = 'Blad: ' + e.message;
+    });
   }
 
   function screenToggleModule(mid) {
@@ -4062,14 +4438,13 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     var did = (m.config && m.config.device_id) || (m.device && m.device.id);
     if (!did) return;
     api('/api/devices/' + encodeURIComponent(did) + '/toggle', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
-      .then(function () { return refreshScreenView(); })
+      .then(function () {
+        if (currentTab === 'screens') return refreshScreenView();
+      })
       .then(function () { return loadStatus(); })
       .catch(function (e) { alert('Blad: ' + e.message); });
   }
 
-  $('tabDevices').addEventListener('click', function () { setTab('devices'); });
-  $('tabScreens').addEventListener('click', function () { setTab('screens'); });
-  $('tabMonitor').addEventListener('click', function () { setTab('monitor'); });
   $('tabAdmin').addEventListener('click', function () { setTab('admin'); });
   $('adminTabModules').addEventListener('click', function () { setAdminTab('modules'); });
   $('adminTabActions').addEventListener('click', function () { setAdminTab('actions'); });
@@ -4082,13 +4457,16 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
   $('btnSaveModule').addEventListener('click', saveModule);
   $('btnCancelModule').addEventListener('click', function () { resetModuleForm(); showMsg($('modInfo'), 'Anulowano edycje.', true); });
   $('actTriggerType').addEventListener('change', syncActForm);
-  $('actSource').addEventListener('change', function () { fillActFields(); });
+  $('actSource').addEventListener('change', function () { fillActFields(); syncActValue(); });
+  $('actField').addEventListener('change', syncActValue);
+  $('actOp').addEventListener('change', syncActValue);
+  $('actValueSel').addEventListener('change', function () { $('actValue').value = this.value; });
   $('btnSaveAction').addEventListener('click', saveAction);
   $('btnCancelAction').addEventListener('click', function () { resetActionForm(); showMsg($('actInfo'), 'Anulowano edycje.', true); });
   $('btnSaveScreen').addEventListener('click', saveScreen);
   $('btnCancelScreen').addEventListener('click', function () { resetScreenForm(); showMsg($('scrInfo'), 'Anulowano edycje.', true); });
-  $('screenSel').addEventListener('change', function () { currentScreenId = this.value; refreshScreenView(); });
   $('btnScreenRefresh').addEventListener('click', function () { loadScreensView(); });
+  window.addEventListener('popstate', function () { setTab('screens'); });
   $('warnBadge').addEventListener('click', function (e) {
     e.stopPropagation();
     var d = $('menuDrop');
@@ -4116,7 +4494,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     this.classList.toggle('open', !d.hidden);
   });
   document.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape') closeMonitorModal();
+    if (e.key === 'Escape') { closeMonitorModal(); closeDetailModal(); }
   });
   document.addEventListener('click', function (e) {
     var d = $('menuDrop');
@@ -4157,7 +4535,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
   $('appTitle').addEventListener('keydown', function (e) {
     if (e.key === 'Enter') this.blur();
   });
-  $('btnRefresh').addEventListener('click', function () { loadStatus(); loadHeating(); });
+  $('btnRefresh').addEventListener('click', function () { loadControlScreen(); loadProblems(); });
   $('btnLayoutMode').addEventListener('click', function () {
     layout.mode = layout.mode === 'free' ? 'list' : 'free';
     saveLayout();
@@ -4413,6 +4791,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
   setInterval(updateClock, 1000);
   updateLayoutModeBtn();
   setAdminTab('devices');
+  setTab('screens');
   loadConfig().then(function () {
     loadSettings();
     loadMonitorCfg();
@@ -4423,10 +4802,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
       if (j.version) $('appVersion').textContent = 'v' + j.version;
     }).catch(function () {});
     timer = setInterval(function () {
-      if (!document.hidden) {
-        loadStatus(); loadHeating();
-        if (currentTab === 'screens') refreshScreenView();
-      }
+      if (!document.hidden && currentTab === 'screens') refreshScreenView();
     }, 5000);
     setInterval(function () {
       if (!document.hidden) loadProblems();

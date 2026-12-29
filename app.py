@@ -22,7 +22,7 @@ except ImportError:
 import tuya_proto
 from tuya_proto import TuyaClient, TuyaError, energy_from_dps
 
-VERSION = "0.4.0"
+VERSION = "0.4.8"
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(BASE_DIR, "web")
 DATA_DIR = os.environ.get("TUYA_DATA_DIR", os.path.join(BASE_DIR, "data"))
@@ -57,6 +57,7 @@ MONITOR_HIST_DAYS = 7
 MODULE_LOCK = threading.Lock()
 ACTION_STATE = {}
 ACTION_TIME = {}
+ACTION_PENDING = {}
 ACTION_LOCK = threading.Lock()
 MAX_BODY = 1024 * 1024 * 6
 try:
@@ -1488,7 +1489,7 @@ def control_device(dev, action, value):
     return out
 
 
-MODULE_TYPES = ("tuya", "devmon", "ipmon", "clock", "heating")
+MODULE_TYPES = ("tuya", "devmon", "ipmon", "clock", "heating", "monstatus")
 RULE_OPS = ("eq", "ne", "gt", "lt", "ge", "le", "truthy", "falsy")
 RULE_ACTIONS = ("on", "off", "toggle")
 
@@ -1579,6 +1580,8 @@ def _sync_modules_doc(doc):
     if add("clock", "clock", "Zegar", {}):
         changed = True
     if add("heating", "heating", "Ogrzewanie", {}):
+        changed = True
+    if add("monstatus", "monstatus", "Status monitoringu", {}):
         changed = True
     doc["modules"] = mods
     doc["hidden"] = list(hidden)
@@ -1712,6 +1715,19 @@ def _module_state_for(m, st_by_dev, ss, now):
             "heat_on_c": h.get("heat_on_c"), "heat_off_c": h.get("heat_off_c"),
             "temp_shift_c": h.get("temp_shift_c"), "booster": h.get("booster"),
             "manual_stop": h.get("manual_stop"), "problem": not bool(h.get("online")),
+        }
+    if typ == "monstatus":
+        probs = []
+        try:
+            probs = [p for p in problems_snapshot() if p.get("group") == "monitor"]
+        except Exception:
+            probs = []
+        bad = len(probs) > 0
+        return {
+            "ok": not bad, "problems": len(probs),
+            "label": ("Uwaga problem" if bad else "Bez zaklocen"),
+            "titles": [p.get("title") for p in probs],
+            "problem": bad,
         }
     return {"problem": False}
 
@@ -1871,9 +1887,16 @@ def normalize_action(raw):
     aid = str(raw.get("id") or "").strip() or ("act-" + uuid.uuid4().hex[:10])
     if len(aid) > 64 or not re.match(r"^[0-9A-Za-z_.\-]+$", aid):
         raise ValueError("nieprawidlowy identyfikator akcji")
+    delay_raw = raw.get("delay_seconds", 0)
+    try:
+        delay_seconds = int(round(float(delay_raw)))
+    except Exception:
+        raise ValueError("opoznienie delay_seconds musi byc liczba sekund")
+    if delay_seconds < 0 or delay_seconds > 86400:
+        raise ValueError("opoznienie musi byc w zakresie 0..86400 s")
     return {
         "id": aid, "name": name, "enabled": _bool_flag(raw.get("enabled"), True),
-        "trigger": trigger, "actions": actions,
+        "trigger": trigger, "actions": actions, "delay_seconds": delay_seconds,
     }
 
 
@@ -1919,15 +1942,46 @@ def _run_rule_actions(rule, modules, now):
     return results
 
 
+def _schedule_or_run(rule, modules, now):
+    try:
+        delay = float(rule.get("delay_seconds") or 0)
+    except Exception:
+        delay = 0.0
+    if delay > 0:
+        with ACTION_LOCK:
+            ACTION_PENDING[rule.get("id")] = {
+                "due": now + delay,
+                "actions": list(rule.get("actions") or []),
+                "name": rule.get("name") or "",
+            }
+    else:
+        _run_rule_actions(rule, modules, now)
+
+
 def actions_loop():
     while True:
         try:
             rules = load_actions()
             active = [r for r in rules if r.get("enabled", True)]
+            active_by_id = {}
+            for r in active:
+                if r.get("id"):
+                    active_by_id[r["id"]] = r
             modules = load_modules()
             need_state = any((r.get("trigger") or {}).get("type") == "state" for r in active)
             states = module_states(modules) if need_state else {}
             now = time.time()
+            due = []
+            with ACTION_LOCK:
+                for pid in list(ACTION_PENDING.keys()):
+                    if pid not in active_by_id:
+                        del ACTION_PENDING[pid]
+                for pid, p in list(ACTION_PENDING.items()):
+                    if p.get("due", 0) <= now:
+                        due.append((pid, p))
+                        del ACTION_PENDING[pid]
+            for pid, p in due:
+                _run_rule_actions({"actions": p.get("actions") or []}, modules, now)
             for r in active:
                 aid = r.get("id")
                 trig = r.get("trigger") or {}
@@ -1942,7 +1996,7 @@ def actions_loop():
                         if ACTION_TIME.get(aid) == key:
                             continue
                         ACTION_TIME[aid] = key
-                    _run_rule_actions(r, modules, now)
+                    _schedule_or_run(r, modules, now)
                 else:
                     src_id = trig.get("module_id")
                     info = states.get(src_id)
@@ -1961,20 +2015,91 @@ def actions_loop():
                         prev = ACTION_STATE.get(aid, False)
                         ACTION_STATE[aid] = bool(cond)
                     if cond and not prev:
-                        _run_rule_actions(r, modules, now)
+                        _schedule_or_run(r, modules, now)
         except Exception:
             pass
         time.sleep(5.0)
 
 
 def load_screens():
+    changed = False
     if not os.path.exists(SCREENS_FILE):
+        screens = []
+        changed = True
+    else:
+        data = _read_json_file(SCREENS_FILE, [])
+        if isinstance(data, list):
+            screens = data
+        else:
+            screens = []
+            changed = True
+    control = None
+    for s in screens:
+        if isinstance(s, dict) and s.get("id") == "screen-control":
+            control = s
+            break
+    mods = None
+    if control is None or changed:
         mods = load_modules()
-        screens = [{"id": "screen-default", "name": "Glowny", "modules": [m.get("id") for m in mods if m.get("id")]}]
+    if control is None:
+        all_ids = [m.get("id") for m in (mods or []) if m.get("id")]
+        old = None
+        for s in screens:
+            if not isinstance(s, dict):
+                continue
+            if s.get("id") == "screen-default" or old is None:
+                old = s
+        if old is not None:
+            old["id"] = "screen-control"
+            old["name"] = "Kontrola"
+            if isinstance(old.get("modules"), list):
+                if "monstatus" in all_ids and "monstatus" not in old["modules"]:
+                    old["modules"].append("monstatus")
+            else:
+                old["modules"] = all_ids
+            control = old
+        else:
+            control = {"id": "screen-control", "name": "Kontrola", "modules": all_ids}
+            screens.insert(0, control)
+        changed = True
+    if changed:
         save_screens(screens)
-        return screens
-    data = _read_json_file(SCREENS_FILE, [])
-    return data if isinstance(data, list) else []
+    used = set()
+    for s in screens:
+        if isinstance(s, dict) and s.get("id") == "screen-control":
+            if s.get("slug") != "kontrola":
+                s["slug"] = "kontrola"
+                changed = True
+            used.add("kontrola")
+    for s in screens:
+        if not isinstance(s, dict) or s.get("id") == "screen-control":
+            continue
+        base = slugify_screen_name(s.get("name") or s.get("id") or "ekran")
+        slug = base
+        n = 2
+        while slug in used:
+            slug = base + "-" + str(n)
+            n += 1
+        if s.get("slug") != slug:
+            s["slug"] = slug
+            changed = True
+        used.add(slug)
+    if changed:
+        save_screens(screens)
+    return screens
+
+
+def slugify_screen_name(name):
+    table = {
+        "ą": "a", "ć": "c", "ę": "e", "ł": "l", "ń": "n", "ó": "o", "ś": "s", "ź": "z", "ż": "z",
+        "Ą": "a", "Ć": "c", "Ę": "e", "Ł": "l", "Ń": "n", "Ó": "o", "Ś": "s", "Ź": "z", "Ż": "z",
+    }
+    s = "".join(table.get(ch, ch) for ch in str(name or ""))
+    s = s.lower()
+    s = re.sub(r"[^a-z0-9]+", "-", s).strip("-")
+    if len(s) > 50:
+        s = s[:50].strip("-")
+    return s or "ekran"
 
 
 def save_screens(screens):
@@ -2001,7 +2126,8 @@ def normalize_screen(raw):
     sid = str(raw.get("id") or "").strip() or ("scr-" + uuid.uuid4().hex[:10])
     if len(sid) > 64 or not re.match(r"^[0-9A-Za-z_.\-]+$", sid):
         raise ValueError("nieprawidlowy identyfikator ekranu")
-    return {"id": sid, "name": name, "modules": out_ids}
+    slug = "kontrola" if sid == "screen-control" else slugify_screen_name(name)
+    return {"id": sid, "name": name, "slug": slug, "modules": out_ids}
 
 
 def save_module_from_post(data):
@@ -2082,7 +2208,8 @@ def save_module_from_post(data):
         mod_cfg = {"monitor_id": str(mon["id"])}
     else:
         mid = typ
-        mod_name = name or ("Zegar" if typ == "clock" else "Ogrzewanie")
+        defaults = {"clock": "Zegar", "heating": "Ogrzewanie", "monstatus": "Status monitoringu"}
+        mod_name = name or defaults.get(typ, typ)
         mod_cfg = {}
     with MODULE_LOCK:
         doc = _read_modules_doc()
@@ -2324,6 +2451,9 @@ class Handler(BaseHTTPRequestHandler):
                         return
             self._json(404, {"ok": False, "error": "nie ma takiego urzadzenia"})
             return
+        if not path.startswith("/api/"):
+            self._html(os.path.join(WEB_DIR, "index.html"))
+            return
         self._json(404, {"ok": False, "error": "nieznany endpoint"})
 
     def do_POST(self):
@@ -2414,6 +2544,17 @@ class Handler(BaseHTTPRequestHandler):
             updated = False
             with MODULE_LOCK:
                 screens = load_screens()
+                used = set()
+                for s in screens:
+                    if s.get("id") != scr["id"] and s.get("slug"):
+                        used.add(s.get("slug"))
+                base = scr.get("slug") or "ekran"
+                slug = base
+                n = 2
+                while slug in used:
+                    slug = base + "-" + str(n)
+                    n += 1
+                scr["slug"] = slug
                 for i, s in enumerate(screens):
                     if s.get("id") == scr["id"]:
                         screens[i] = scr
@@ -2711,6 +2852,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path.startswith("/api/screens/"):
             sid = unquote(path[len("/api/screens/"):])
+            if sid == "screen-control":
+                self._json(400, {"ok": False, "error": "nie mozna usunac ekranu Kontroli"})
+                return
             load_screens()
             with MODULE_LOCK:
                 screens = load_screens()
