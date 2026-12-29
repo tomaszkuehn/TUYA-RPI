@@ -4075,8 +4075,11 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     });
   }
 
+  var screenRefreshing = false;
   function refreshScreenView() {
     if (!currentScreenId) return Promise.resolve();
+    if (screenRefreshing) return Promise.resolve();
+    screenRefreshing = true;
     return api('/api/modules?state=1').then(function (j) {
       modulesList = j.modules || [];
       modulesLoaded = true;
@@ -4089,7 +4092,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
       }
     }).catch(function (e) {
       if ($('screenInfo')) $('screenInfo').textContent = 'Blad: ' + e.message;
-    });
+    }).then(function () { screenRefreshing = false; });
   }
 
   function screenBadge(ok, text, extraClass) {

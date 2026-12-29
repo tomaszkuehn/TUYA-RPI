@@ -1,5 +1,6 @@
 ﻿#!/usr/bin/env python3
 import base64
+import copy
 import json
 import math
 import os
@@ -22,7 +23,7 @@ except ImportError:
 import tuya_proto
 from tuya_proto import TuyaClient, TuyaError, energy_from_dps
 
-VERSION = "0.4.8"
+VERSION = "0.4.9"
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(BASE_DIR, "web")
 DATA_DIR = os.environ.get("TUYA_DATA_DIR", os.path.join(BASE_DIR, "data"))
@@ -44,6 +45,11 @@ DEVICE_LOCKS = {}
 DEVICE_LOCKS_LOCK = threading.Lock()
 LAST_ONLINE = {}
 LAST_ONLINE_LOCK = threading.Lock()
+STATUS_CACHE = {}
+LAST_GOOD = {}
+STATUS_LOCK = threading.Lock()
+STATUS_CACHE_TTL = 4.0
+LAST_GOOD_GRACE = 20.0
 AUTO_SCAN_INTERVAL = 300.0
 AUTO_SCAN_WAIT = 30.0
 IP_MONITOR_STATE = {}
@@ -710,7 +716,7 @@ def recorder_loop():
             try:
                 for dev in load_devices():
                     try:
-                        st = query_device(dev)
+                        st = query_device(dev, use_cache=False)
                         if st.get("online"):
                             record_sample(dev["id"], st)
                         mon_ip, mon_data = dev_monitor_flags(dev)
@@ -867,7 +873,14 @@ def parse_import(text):
     return out
 
 
-def query_device(dev):
+def query_device(dev, use_cache=True):
+    now = time.time()
+    with STATUS_LOCK:
+        ent = STATUS_CACHE.get(dev["id"])
+        if use_cache and ent and (now - ent[0]) <= STATUS_CACHE_TTL:
+            cached = ent[1]
+            if cached.get("ip") == dev.get("ip") and cached.get("name") == dev.get("name"):
+                return copy.deepcopy(cached)
     base = {
         "id": dev["id"], "name": dev["name"], "ip": dev["ip"],
         "version": dev["version"], "dp": dev["dp"],
@@ -878,23 +891,47 @@ def query_device(dev):
         version = float(dev["version"])
     except Exception:
         version = 3.3
-    try:
-        with get_lock(dev["id"]):
-            st = TuyaClient(dev["id"], dev["ip"], dev["key"], version).status()
-        dps = st.get("dps") if isinstance(st, dict) else None
-        if not isinstance(dps, dict):
-            raise TuyaError("brak dps w odpowiedzi urzadzenia")
-        base["online"] = True
-        base["on"] = bool(dps.get(dev["dp"]))
-        base["dps"] = dps
-        en = energy_from_dps(dps)
-        offset = get_offset(dev["id"])
-        hist_raw = get_history(dev["id"])
-        total_wh = total_energy_wh(hist_raw, time.time())
-        en["energy_kwh"] = round(max(0.0, (total_wh - offset) / 1000.0), 4)
-        base["energy"] = en
-    except Exception as e:
-        base["error"] = str(e)
+    last_err = "blad polaczenia"
+    ok = False
+    with get_lock(dev["id"]):
+        for attempt in range(2):
+            try:
+                st = TuyaClient(dev["id"], dev["ip"], dev["key"], version).status()
+                dps = st.get("dps") if isinstance(st, dict) else None
+                if not isinstance(dps, dict):
+                    raise TuyaError("brak dps w odpowiedzi urzadzenia")
+                base["online"] = True
+                base["on"] = bool(dps.get(dev["dp"]))
+                base["dps"] = dps
+                en = energy_from_dps(dps)
+                offset = get_offset(dev["id"])
+                hist_raw = get_history(dev["id"])
+                total_wh = total_energy_wh(hist_raw, time.time())
+                en["energy_kwh"] = round(max(0.0, (total_wh - offset) / 1000.0), 4)
+                base["energy"] = en
+                ok = True
+                break
+            except Exception as e:
+                last_err = e
+                if attempt == 0:
+                    time.sleep(0.3)
+    if ok:
+        base["error"] = None
+        with STATUS_LOCK:
+            ts = time.time()
+            STATUS_CACHE[dev["id"]] = (ts, copy.deepcopy(base))
+            LAST_GOOD[dev["id"]] = (ts, copy.deepcopy(base))
+    else:
+        base["error"] = str(last_err)
+        with STATUS_LOCK:
+            lg = LAST_GOOD.get(dev["id"])
+        if lg and (time.time() - lg[0]) <= LAST_GOOD_GRACE:
+            lg_state = lg[1]
+            if lg_state.get("ip") == dev.get("ip") and lg_state.get("name") == dev.get("name"):
+                base = copy.deepcopy(lg_state)
+                base["stale"] = True
+                base["ip_notice"] = bool(dev.get("ip_notice"))
+                base["error"] = None
     with LAST_ONLINE_LOCK:
         LAST_ONLINE[dev["id"]] = bool(base["online"])
     return base
@@ -1931,7 +1968,7 @@ def _run_rule_actions(rule, modules, now):
             value = action == "on"
             out = control_device(dev, action, value)
             try:
-                st2 = query_device(dev)
+                st2 = query_device(dev, use_cache=False)
                 if st2.get("online"):
                     record_sample(dev["id"], st2)
             except Exception:
@@ -2748,7 +2785,7 @@ class Handler(BaseHTTPRequestHandler):
                         value = action == "on"
                         out = control_device(dev, action, value)
                         try:
-                            st2 = query_device(dev)
+                            st2 = query_device(dev, use_cache=False)
                             if st2.get("online"):
                                 record_sample(dev["id"], st2)
                         except Exception:
@@ -2803,7 +2840,7 @@ class Handler(BaseHTTPRequestHandler):
                         return
                     raw_wh = None
                     try:
-                        st = query_device(dev)
+                        st = query_device(dev, use_cache=False)
                         if st.get("online"):
                             record_sample(dev_id, st)
                     except Exception:
