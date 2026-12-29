@@ -22,7 +22,7 @@ except ImportError:
 import tuya_proto
 from tuya_proto import TuyaClient, TuyaError, energy_from_dps
 
-VERSION = "0.3.7"
+VERSION = "0.3.9"
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(BASE_DIR, "web")
 DATA_DIR = os.environ.get("TUYA_DATA_DIR", os.path.join(BASE_DIR, "data"))
@@ -300,11 +300,13 @@ def _sample_power(s):
     return None
 
 
-def integrate_power_wh(raw, bucket_start, end_ts, clip_start=None):
+def integrate_power_wh(raw, bucket_start, end_ts, clip_start=None, bucket_sec=3600.0):
     if clip_start is None:
         clip_start = bucket_start
     lo = max(bucket_start, clip_start)
     max_gap = max(120.0, current_sample_seconds() * 3.0)
+    if bucket_sec <= 0:
+        bucket_sec = 3600.0
     segs = []
     for i in range(len(raw) - 1):
         s0 = raw[i]
@@ -336,8 +338,8 @@ def integrate_power_wh(raw, bucket_start, end_ts, clip_start=None):
             continue
         cur = a
         while cur < b:
-            hb = int((cur - bucket_start) // 3600)
-            seg_end = min(b, bucket_start + (hb + 1) * 3600)
+            hb = int((cur - bucket_start) // bucket_sec)
+            seg_end = min(b, bucket_start + (hb + 1) * bucket_sec)
             out[hb] = out.get(hb, 0.0) + pavg * (seg_end - cur) / 3600.0
             cur = seg_end
     return out
@@ -569,6 +571,24 @@ def history_payload(dev_id, hours):
         kwh = round(e_buckets.get(i, 0.0) / 1000.0, 4)
         energy_hourly.append([hs, kwh])
 
+    range_n = 24
+    range_sec = float(now - start) if now > start else float(hours) * 3600.0
+    range_bucket_sec = range_sec / float(range_n)
+    e_range = integrate_power_wh(raw, start, now, clip_start=start, bucket_sec=range_bucket_sec)
+    energy_range_buckets = []
+    for i in range(range_n):
+        ts = int(start + i * range_bucket_sec)
+        kwh = round(e_range.get(i, 0.0) / 1000.0, 4)
+        energy_range_buckets.append([ts, kwh])
+    energy_range = {
+        "kwh": round(sum(e_range.values()) / 1000.0, 4),
+        "buckets": energy_range_buckets,
+        "bucket_seconds": round(range_bucket_sec, 1),
+        "hours": hours,
+        "start": start,
+        "now": now,
+    }
+
     buckets = [[hstart + i * 3600, 0.0] for i in range(24)]
     load_secs = [0.0] * 24
     max_gap = max(120.0, current_sample_seconds() * 3.0)
@@ -665,7 +685,7 @@ def history_payload(dev_id, hours):
             break
     return {
         "ok": True, "id": dev_id, "now": now, "start": start, "hours": hours,
-        "samples": points, "hourly": hourly, "energy_hourly": energy_hourly,
+        "samples": points, "hourly": hourly, "energy_hourly": energy_hourly, "energy_range": energy_range,
         "load_hourly": load_hourly, "hourly_start": hstart,
         "energy": {"offset_wh": offset, "raw_wh": last_raw, "reset_at": reset_at},
         "sample_seconds": current_sample_seconds(),

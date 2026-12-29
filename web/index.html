@@ -212,9 +212,12 @@ button.act:disabled { opacity: 0.5; cursor: wait; }
   position: absolute;
   margin: 0;
   max-width: none;
-  overflow: auto;
+  overflow: hidden;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
   box-sizing: border-box;
 }
+#dashboard.dash-free .card::-webkit-scrollbar { width: 0; height: 0; display: none; }
 #dashboard.dash-free .card .row { touch-action: none; }
 #dashboard.dash-responsive .tile-grip, #dashboard.dash-responsive .tile-resize { display: none !important; }
 #dashboard.dash-responsive .card .row { touch-action: pan-y; cursor: default; }
@@ -2004,7 +2007,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
             '<div class="tile"><div class="lbl">Moc</div><div class="val" data-f="power">—</div></div>' +
             '<div class="tile"><div class="lbl">Napięcie</div><div class="val" data-f="voltage">—</div></div>' +
             '<div class="tile"><div class="lbl">Prąd</div><div class="val" data-f="current">—</div></div>' +
-            '<div class="tile"><div class="lbl">Energia <button class="mini" type="button" data-reset="1" title="Wyzeruj licznik kWh">reset</button></div><div class="val" data-f="energy">—</div></div>' +
+            '<div class="tile"><div class="lbl">Energia <span class="energy-range muted"></span> <button class="mini" type="button" data-reset="1" title="Wyzeruj licznik kWh">reset</button></div><div class="val" data-f="energy">—</div></div>' +
           '</div>' +
           '<div class="chartctl">' +
             '<span class="muted">Zakres:</span>' +
@@ -2017,7 +2020,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
           '<div class="chartwrap"><div class="chartlbl">Moc (W)</div><canvas class="chart" data-metric="power"></canvas></div>' +
           '<div class="chartwrap"><div class="chartlbl">Napięcie (V) — wartości uśrednione</div><canvas class="chart" data-metric="voltage"></canvas></div>' +
           '<div class="chartwrap"><div class="chartlbl">Prąd (A)</div><canvas class="chart" data-metric="current"></canvas></div>' +
-          '<div class="chartwrap"><div class="chartlbl">Energia — zużycie godzinowe (kWh), ostatnie 24 h <span class="energyinfo muted"></span></div><canvas class="chart" data-metric="energy"></canvas></div>' +
+          '<div class="chartwrap"><div class="chartlbl">Energia — zużycie w wybranym zakresie (kWh) <span class="energyinfo muted"></span></div><canvas class="chart" data-metric="energy"></canvas></div>' +
           '<div class="chartwrap"><div class="chartlbl">Włączony / wyłączony — ostatnie 24 h ' +
             '<span class="legend-on">■ włączony</span> <span class="legend-off">■ wyłączony</span> ' +
             '<span class="legend-energy">▮ pobór energii (czas)</span></div>' +
@@ -2226,9 +2229,13 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
       card.querySelector('[data-f="power"]').textContent = fmt(en.power_w, 'W', 1);
       card.querySelector('[data-f="voltage"]').textContent = fmt(en.voltage_v, 'V', 1);
       card.querySelector('[data-f="current"]').textContent = fmt(en.current_a, 'A', 3);
-      card.querySelector('[data-f="energy"]').textContent = fmt(en.energy_kwh, 'kWh', 3);
-      card.querySelector('.raw pre').textContent = st && st.dps ? JSON.stringify(st.dps, null, 1) : '(brak danych)';
       var ui = getUi(id);
+      if (ui.open && ui.history && ui.history.energy_range) {
+        card.querySelector('[data-f="energy"]').textContent = fmt(ui.history.energy_range.kwh, 'kWh', 3);
+      } else {
+        card.querySelector('[data-f="energy"]').textContent = fmt(en.energy_kwh, 'kWh', 3);
+      }
+      card.querySelector('.raw pre').textContent = st && st.dps ? JSON.stringify(st.dps, null, 1) : '(brak danych)';
       if (ui.open && ui.history && ui.drawnAt !== ui.historyAt) drawCharts(id);
     }
   }
@@ -2550,8 +2557,9 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     });
   }
 
-  function drawEnergyBars(canvas, data, hstart, infoEl) {
+  function drawEnergyBars(canvas, data, hstart, infoEl, bucketSec) {
     if (!canvas) return;
+    bucketSec = Number(bucketSec) > 0 ? Number(bucketSec) : 3600;
     var d = prepCanvas(canvas, 110);
     if (!d) return;
     var ctx = d.ctx, w = d.w, h = d.h;
@@ -2582,7 +2590,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
       ctx.fillText('0', padL - 4, padT + innerH);
       ctx.fillText('kWh', padL - 4, padT + 6);
       ctx.textAlign = 'center';
-      ctx.fillText('brak zużycia w ostatnich 24 h', padL + innerW / 2, padT + innerH / 2);
+      ctx.fillText('brak zużycia w wybranym zakresie', padL + innerW / 2, padT + innerH / 2);
       if (infoEl) infoEl.textContent = 'łącznie: ' + total.toFixed(4) + ' kWh';
       canvas.onmousemove = null;
       canvas.onmouseleave = null;
@@ -2612,10 +2620,15 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     ctx.fillStyle = C_AXIS;
     ctx.font = '10px sans-serif';
     ctx.textBaseline = 'top';
-    for (var k = 0; k < n; k += 3) {
-      var ts = data[k] ? data[k][0] : (hstart + k * 3600);
+    function bucketLabel(ts) {
       var dt = new Date(ts * 1000);
-      var label = pad2(dt.getHours()) + ':00';
+      if (bucketSec >= 86400) return pad2(dt.getDate()) + '.' + pad2(dt.getMonth() + 1);
+      if (bucketSec >= 3600) return pad2(dt.getHours()) + ':00';
+      return pad2(dt.getHours()) + ':' + pad2(dt.getMinutes());
+    }
+    for (var k = 0; k < n; k += 3) {
+      var ts = data[k] ? data[k][0] : (hstart + k * bucketSec);
+      var label = bucketLabel(ts);
       var xx = padL + k * bw + bw / 2;
       if (k === 0) { ctx.textAlign = 'left'; xx = padL; } else ctx.textAlign = 'center';
       ctx.fillText(label, xx, h - padB + 4);
@@ -2630,8 +2643,19 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
       if (idx < 0 || idx >= data.length) return;
       var item = data[idx];
       var a = new Date(item[0] * 1000);
-      var b = new Date((item[0] + 3600) * 1000);
-      infoEl.textContent = pad2(a.getHours()) + ':00–' + pad2(b.getHours()) + ':00 · ' + (item[1] || 0).toFixed(4) + ' kWh';
+      var b = new Date((item[0] + bucketSec) * 1000);
+      var lblA, lblB;
+      if (bucketSec >= 86400) {
+        lblA = pad2(a.getDate()) + '.' + pad2(a.getMonth() + 1);
+        lblB = pad2(b.getDate()) + '.' + pad2(b.getMonth() + 1);
+      } else if (bucketSec >= 3600) {
+        lblA = pad2(a.getHours()) + ':00';
+        lblB = pad2(b.getHours()) + ':00';
+      } else {
+        lblA = pad2(a.getHours()) + ':' + pad2(a.getMinutes());
+        lblB = pad2(b.getHours()) + ':' + pad2(b.getMinutes());
+      }
+      infoEl.textContent = lblA + '–' + lblB + ' · ' + (item[1] || 0).toFixed(4) + ' kWh';
     };
     canvas.onmouseleave = function () { if (infoEl) infoEl.textContent = summary; };
   }
@@ -2772,7 +2796,17 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     drawLine(card.querySelector('canvas[data-metric="voltage"]'), vAvg.length ? vAvg : series, 3, '#fbbf24', 'V', 1, tStart, tEnd);
     drawLine(card.querySelector('canvas[data-metric="current"]'), series, 4, '#a78bfa', 'A', 3, tStart, tEnd);
     drawHourly(card.querySelector('canvas.hourly'), hist.hourly || [], hist.hourly_start, card.querySelector('.chartinfo'), hist.energy_hourly || [], hist.load_hourly || []);
-    drawEnergyBars(card.querySelector('canvas[data-metric="energy"]'), hist.energy_hourly || [], hist.hourly_start, card.querySelector('.energyinfo'));
+    var rangeLbl = ui.hours === 1 ? '1 h' : (ui.hours === 6 ? '6 h' : (ui.hours === 168 ? '7 dni' : (ui.hours + ' h')));
+    var er = hist.energy_range || {};
+    var eBuckets = er.buckets || hist.energy_hourly || [];
+    var eSec = er.bucket_seconds || 3600;
+    drawEnergyBars(card.querySelector('canvas[data-metric="energy"]'), eBuckets, hist.hourly_start, card.querySelector('.energyinfo'), eSec);
+    var erRange = card.querySelector('.energy-range');
+    if (erRange) erRange.textContent = '(' + rangeLbl + ')';
+    if (er && er.kwh !== undefined) {
+      var eTile = card.querySelector('[data-f="energy"]');
+      if (eTile) eTile.textContent = fmt(er.kwh, 'kWh', 3);
+    }
     if (ui.error) {
       var info = card.querySelector('.chartinfo');
       if (info) info.textContent = 'Błąd: ' + ui.error;
