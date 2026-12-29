@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 import base64
 import json
 import math
@@ -22,7 +22,7 @@ except ImportError:
 import tuya_proto
 from tuya_proto import TuyaClient, TuyaError, energy_from_dps
 
-VERSION = "0.3.9"
+VERSION = "0.4.0"
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(BASE_DIR, "web")
 DATA_DIR = os.environ.get("TUYA_DATA_DIR", os.path.join(BASE_DIR, "data"))
@@ -30,6 +30,9 @@ DEVICES_FILE = os.path.join(DATA_DIR, "devices.json")
 HISTORY_DIR = os.path.join(DATA_DIR, "history")
 OFFSETS_FILE = os.path.join(DATA_DIR, "energy_offsets.json")
 MONITORS_FILE = os.path.join(DATA_DIR, "monitors.json")
+MODULES_FILE = os.path.join(DATA_DIR, "modules.json")
+ACTIONS_FILE = os.path.join(DATA_DIR, "actions.json")
+SCREENS_FILE = os.path.join(DATA_DIR, "screens.json")
 MONITOR_HIST_FILE = os.path.join(DATA_DIR, "monitor_history.jsonl")
 SETTINGS_FILE = os.path.join(DATA_DIR, "settings.json")
 BACKGROUND_FILE = os.path.join(DATA_DIR, "background.img")
@@ -51,6 +54,10 @@ MONITOR_HIST = []
 MONITOR_HIST_BUF = []
 MONITOR_HIST_LOCK = threading.Lock()
 MONITOR_HIST_DAYS = 7
+MODULE_LOCK = threading.Lock()
+ACTION_STATE = {}
+ACTION_TIME = {}
+ACTION_LOCK = threading.Lock()
 MAX_BODY = 1024 * 1024 * 6
 try:
     SAMPLE_SECONDS = int(float(os.environ.get("TUYA_SAMPLE_SECONDS", "60")))
@@ -1481,6 +1488,653 @@ def control_device(dev, action, value):
     return out
 
 
+MODULE_TYPES = ("tuya", "devmon", "ipmon", "clock", "heating")
+RULE_OPS = ("eq", "ne", "gt", "lt", "ge", "le", "truthy", "falsy")
+RULE_ACTIONS = ("on", "off", "toggle")
+
+
+def _read_json_file(path, default):
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return data
+    except Exception:
+        return default
+
+
+def _write_json_file(path, data):
+    if not os.path.isdir(DATA_DIR):
+        os.makedirs(DATA_DIR)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, path)
+
+
+def _read_modules_doc():
+    raw = _read_json_file(MODULES_FILE, None)
+    if isinstance(raw, dict):
+        mods = raw.get("modules")
+        hidden = raw.get("hidden")
+        return {"modules": mods if isinstance(mods, list) else [], "hidden": hidden if isinstance(hidden, list) else []}
+    if isinstance(raw, list):
+        return {"modules": raw, "hidden": []}
+    return {"modules": [], "hidden": []}
+
+
+def _write_modules_doc(doc):
+    _write_json_file(MODULES_FILE, doc)
+
+
+def _sync_modules_doc(doc):
+    mods = doc.get("modules") or []
+    hidden = set(doc.get("hidden") or [])
+    changed = False
+    by_id = {}
+    for m in mods:
+        if isinstance(m, dict) and m.get("id"):
+            by_id[m["id"]] = m
+    devices = load_devices()
+    monitors = load_monitors()
+    dev_ids = set(d.get("id") for d in devices)
+    mon_ids = set(str(m.get("id") or "") for m in monitors)
+    kept = []
+    for m in mods:
+        if not isinstance(m, dict) or not m.get("id"):
+            changed = True
+            continue
+        typ = m.get("type")
+        cfg = m.get("config") if isinstance(m.get("config"), dict) else {}
+        if typ in ("tuya", "devmon") and cfg.get("device_id") not in dev_ids:
+            changed = True
+            continue
+        if typ == "ipmon" and str(cfg.get("monitor_id") or "") not in mon_ids:
+            changed = True
+            continue
+        kept.append(m)
+    mods = kept
+    by_id = {}
+    for m in mods:
+        by_id[m["id"]] = m
+
+    def add(mid, typ, name, cfg, enabled=True):
+        if mid in by_id or mid in hidden:
+            return False
+        item = {"id": mid, "type": typ, "name": name, "config": cfg, "enabled": bool(enabled)}
+        mods.append(item)
+        by_id[mid] = item
+        return True
+
+    for d in devices:
+        if add("tuya:" + d["id"], "tuya", d.get("name") or d["id"], {"device_id": d["id"]}):
+            changed = True
+    for d in devices:
+        if dev_monitor_enabled(d):
+            if add("devmon:" + d["id"], "devmon", (d.get("name") or d["id"]) + " - monitoring", {"device_id": d["id"]}):
+                changed = True
+    for m in monitors:
+        mid = str(m.get("id") or "")
+        if mid and add("ipmon:" + mid, "ipmon", m.get("name") or m.get("ip") or mid, {"monitor_id": mid}, _bool_flag(m.get("enabled"))):
+            changed = True
+    if add("clock", "clock", "Zegar", {}):
+        changed = True
+    if add("heating", "heating", "Ogrzewanie", {}):
+        changed = True
+    doc["modules"] = mods
+    doc["hidden"] = list(hidden)
+    return doc, changed
+
+
+def load_modules():
+    with MODULE_LOCK:
+        doc = _read_modules_doc()
+        doc, changed = _sync_modules_doc(doc)
+        if changed or not os.path.exists(MODULES_FILE):
+            _write_modules_doc(doc)
+        return doc.get("modules") or []
+
+
+def _save_modules_list(mods, hidden=None):
+    doc = {"modules": mods, "hidden": hidden if hidden is not None else []}
+    with MODULE_LOCK:
+        _write_modules_doc(doc)
+
+
+def _public_module(m, devices=None, monitors=None):
+    out = {
+        "id": m.get("id"), "type": m.get("type"), "name": m.get("name") or m.get("id"),
+        "enabled": bool(m.get("enabled", True)),
+        "config": dict(m.get("config") or {}),
+    }
+    typ = out["type"]
+    cfg = out["config"]
+    if devices is None:
+        devices = load_devices()
+    if monitors is None:
+        monitors = load_monitors()
+    if typ in ("tuya", "devmon"):
+        did = cfg.get("device_id")
+        for d in devices:
+            if d.get("id") == did:
+                out["device"] = d
+                break
+    elif typ == "ipmon":
+        mid = str(cfg.get("monitor_id") or "")
+        for mo in monitors:
+            if str(mo.get("id") or "") == mid:
+                out["monitor"] = mo
+                break
+    return out
+
+
+def _module_state_for(m, st_by_dev, ss, now):
+    typ = m.get("type")
+    cfg = m.get("config") if isinstance(m.get("config"), dict) else {}
+    if typ == "tuya":
+        did = cfg.get("device_id")
+        st = st_by_dev.get(did)
+        if not st:
+            return {"online": False, "on": None, "power_w": None, "voltage_v": None, "current_a": None, "energy_kwh": None, "problem": True, "error": "brak urzadzenia"}
+        en = st.get("energy") if isinstance(st.get("energy"), dict) else {}
+        return {
+            "online": bool(st.get("online")), "on": st.get("on"),
+            "power_w": en.get("power_w"), "voltage_v": en.get("voltage_v"),
+            "current_a": en.get("current_a"), "energy_kwh": en.get("energy_kwh"),
+            "ip_notice": bool(st.get("ip_notice")), "error": st.get("error"),
+            "problem": not bool(st.get("online")),
+        }
+    if typ == "devmon":
+        did = cfg.get("device_id")
+        dev = None
+        for d in load_devices():
+            if d.get("id") == did:
+                dev = d
+                break
+        if not dev:
+            return {"ip_ok": None, "ip_state": "disabled", "ip_ms": None, "sample_ok": None, "problem": True}
+        enabled = dev_monitor_enabled(dev)
+        mon_ip, mon_data = dev_monitor_flags(dev)
+        if enabled and mon_ip:
+            ipst = ip_state_for("dev:" + did)
+        else:
+            ipst = {"ip_ok": None, "ip_ms": None, "ip_error": None, "ip_state": "disabled", "ip_checked_at": None}
+        sample_ok = None
+        sample_state = "disabled"
+        if enabled and mon_data:
+            hist = get_history(did)
+            last_ts = hist[-1][0] if hist else None
+            max_age = max(180.0, float(ss) * 3.0)
+            sample_ok = bool(last_ts is not None and (now - last_ts) <= max_age)
+            sample_state = "ok" if sample_ok else "fail"
+        st = st_by_dev.get(did) or {}
+        ip_bad = bool(enabled and mon_ip and ipst.get("ip_state") == "fail")
+        data_bad = bool(enabled and mon_data and not sample_ok)
+        return {
+            "enabled": enabled,
+            "ip_ok": ipst.get("ip_ok"), "ip_state": ipst.get("ip_state"),
+            "ip_ms": ipst.get("ip_ms"), "ip_error": ipst.get("ip_error"),
+            "ip_checked_at": ipst.get("ip_checked_at"),
+            "sample_ok": sample_ok, "sample_state": sample_state,
+            "online": st.get("online"), "power_w": (st.get("energy") or {}).get("power_w") if isinstance(st.get("energy"), dict) else None,
+            "problem": ip_bad or data_bad,
+        }
+    if typ == "ipmon":
+        mid = str(cfg.get("monitor_id") or "")
+        mon = None
+        for mo in load_monitors():
+            if str(mo.get("id") or "") == mid:
+                mon = mo
+                break
+        if not mon:
+            return {"ip_ok": None, "ip_state": "disabled", "problem": True}
+        res = monitor_manual_one(mon)
+        enabled = bool(res.get("enabled", True))
+        bad = bool(enabled and (res.get("ip_state") == "fail" or res.get("ip_ok") is False))
+        return {
+            "enabled": enabled, "ip_ok": res.get("ip_ok"), "ip_state": res.get("ip_state"),
+            "ip_ms": res.get("ip_ms"), "ip_error": res.get("ip_error"),
+            "ip_checked_at": res.get("ip_checked_at"), "method": res.get("method"),
+            "ip": res.get("ip"), "problem": bad,
+        }
+    if typ == "clock":
+        lt = time.localtime(now)
+        days = ["Poniedzialek", "Wtorek", "Sroda", "Czwartek", "Piatek", "Sobota", "Niedziela"]
+        return {
+            "now": int(now), "time": time.strftime("%H:%M", lt), "time_s": time.strftime("%H:%M:%S", lt),
+            "date": time.strftime("%d.%m.%Y", lt), "weekday": lt.tm_wday,
+            "weekday_name": days[lt.tm_wday], "hour": lt.tm_hour, "minute": lt.tm_min,
+            "problem": False,
+        }
+    if typ == "heating":
+        h = heating_snapshot()
+        return {
+            "online": h.get("online"), "temp_c": h.get("temp_c"), "heating": h.get("heating"),
+            "heat_on_c": h.get("heat_on_c"), "heat_off_c": h.get("heat_off_c"),
+            "temp_shift_c": h.get("temp_shift_c"), "booster": h.get("booster"),
+            "manual_stop": h.get("manual_stop"), "problem": not bool(h.get("online")),
+        }
+    return {"problem": False}
+
+
+def module_states(modules=None):
+    if modules is None:
+        modules = load_modules()
+    now = time.time()
+    ss = current_sample_seconds()
+    need_dev = any(m.get("type") in ("tuya", "devmon") for m in modules)
+    st_by_dev = {}
+    if need_dev:
+        try:
+            devices = load_devices()
+            for st in status_all(devices):
+                st_by_dev[st.get("id")] = st
+        except Exception:
+            st_by_dev = {}
+    out = {}
+    for m in modules:
+        mid = m.get("id")
+        if not mid:
+            continue
+        out[mid] = {
+            "enabled": bool(m.get("enabled", True)),
+            "state": _module_state_for(m, st_by_dev, ss, now),
+        }
+    return out
+
+
+def modules_with_state(include_state=True):
+    modules = load_modules()
+    devices = load_devices()
+    monitors = load_monitors()
+    states = module_states(modules) if include_state else {}
+    out = []
+    for m in modules:
+        item = _public_module(m, devices, monitors)
+        if include_state:
+            info = states.get(m.get("id")) or {}
+            item["state"] = info.get("state") or {}
+        out.append(item)
+    return out
+
+
+def _rule_value(v):
+    if isinstance(v, bool):
+        return v
+    if isinstance(v, (int, float)):
+        return v
+    if isinstance(v, str):
+        s = v.strip().lower()
+        if s in ("true", "on", "tak", "yes"):
+            return True
+        if s in ("false", "off", "nie", "no"):
+            return False
+        try:
+            return float(s)
+        except Exception:
+            return v.strip()
+    return v
+
+
+def _rule_compare(actual, op, expected):
+    if op == "truthy":
+        return bool(actual)
+    if op == "falsy":
+        return not bool(actual)
+    if op == "eq":
+        return actual == expected
+    if op == "ne":
+        return actual != expected
+    if op in ("gt", "lt", "ge", "le"):
+        try:
+            a = float(actual)
+            b = float(expected)
+        except Exception:
+            return False
+        if op == "gt":
+            return a > b
+        if op == "lt":
+            return a < b
+        if op == "ge":
+            return a >= b
+        return a <= b
+    return False
+
+
+def normalize_action(raw):
+    if not isinstance(raw, dict):
+        raise ValueError("akcja musi byc obiektem JSON")
+    name = str(raw.get("name") or "").strip()
+    if not name:
+        raise ValueError("podaj nazwe akcji")
+    if len(name) > 80:
+        name = name[:80]
+    trig = raw.get("trigger") if isinstance(raw.get("trigger"), dict) else {}
+    ttype = str(trig.get("type") or raw.get("trigger_type") or "state").strip().lower()
+    if ttype not in ("state", "time"):
+        raise ValueError("typ wyzwalacza musi byc state lub time")
+    trigger = {"type": ttype}
+    if ttype == "state":
+        mid = str(trig.get("module_id") or raw.get("source_module_id") or "").strip()
+        if not mid:
+            raise ValueError("wybierz modul zrodlowy")
+        field = str(trig.get("field") or raw.get("field") or "on").strip()
+        op = str(trig.get("op") or raw.get("op") or "eq").strip().lower()
+        if op not in RULE_OPS:
+            raise ValueError("nieznany operator warunku")
+        val = _rule_value(trig.get("value") if "value" in trig else raw.get("value"))
+        trigger.update({"module_id": mid, "field": field, "op": op, "value": val})
+    else:
+        at = str(trig.get("at") or raw.get("at") or "").strip()
+        if not re.match(r"^([01][0-9]|2[0-3]):[0-5][0-9]$", at):
+            raise ValueError("podaj godzine w formacie HH:MM")
+        days_raw = trig.get("days") if "days" in trig else raw.get("days")
+        days = []
+        if isinstance(days_raw, list) and days_raw:
+            for d in days_raw:
+                try:
+                    di = int(d)
+                except Exception:
+                    continue
+                if 0 <= di <= 6:
+                    days.append(di)
+            days = sorted(set(days))
+        if not days:
+            days = [0, 1, 2, 3, 4, 5, 6]
+        trigger.update({"at": at, "days": days})
+    actions_raw = raw.get("actions")
+    if not isinstance(actions_raw, list):
+        actions_raw = []
+    if not actions_raw and raw.get("target_module_id"):
+        actions_raw = [{"module_id": raw.get("target_module_id"), "action": raw.get("action")}]
+    actions = []
+    for a in actions_raw:
+        if not isinstance(a, dict):
+            continue
+        mid = str(a.get("module_id") or "").strip()
+        act = str(a.get("action") or "toggle").strip().lower()
+        if not mid or act not in RULE_ACTIONS:
+            raise ValueError("akcja musi miec module_id oraz action on/off/toggle")
+        actions.append({"module_id": mid, "action": act})
+    if not actions:
+        raise ValueError("dodaj co najmniej jedna akcje")
+    mods = load_modules()
+    by_id = {m.get("id"): m for m in mods}
+    src = by_id.get(trigger.get("module_id")) if ttype == "state" else None
+    if ttype == "state" and not src:
+        raise ValueError("nie ma modulu zrodlowego")
+    for a in actions:
+        tm = by_id.get(a["module_id"])
+        if not tm:
+            raise ValueError("nie ma modulu docelowego")
+        if tm.get("type") != "tuya":
+            raise ValueError("akcja moze sterowac tylko modulem Tuya")
+    aid = str(raw.get("id") or "").strip() or ("act-" + uuid.uuid4().hex[:10])
+    if len(aid) > 64 or not re.match(r"^[0-9A-Za-z_.\-]+$", aid):
+        raise ValueError("nieprawidlowy identyfikator akcji")
+    return {
+        "id": aid, "name": name, "enabled": _bool_flag(raw.get("enabled"), True),
+        "trigger": trigger, "actions": actions,
+    }
+
+
+def load_actions():
+    data = _read_json_file(ACTIONS_FILE, [])
+    return data if isinstance(data, list) else []
+
+
+def save_actions(actions):
+    _write_json_file(ACTIONS_FILE, actions)
+
+
+def _run_rule_actions(rule, modules, now):
+    by_id = {m.get("id"): m for m in modules}
+    results = []
+    for a in rule.get("actions") or []:
+        tm = by_id.get(a.get("module_id"))
+        if not tm or tm.get("type") != "tuya" or not tm.get("enabled", True):
+            results.append({"ok": False, "error": "brak aktywnego modulu docelowego"})
+            continue
+        did = (tm.get("config") or {}).get("device_id")
+        dev = None
+        for d in load_devices():
+            if d.get("id") == did:
+                dev = d
+                break
+        if not dev:
+            results.append({"ok": False, "error": "brak urzadzenia"})
+            continue
+        try:
+            action = a.get("action") or "toggle"
+            value = action == "on"
+            out = control_device(dev, action, value)
+            try:
+                st2 = query_device(dev)
+                if st2.get("online"):
+                    record_sample(dev["id"], st2)
+            except Exception:
+                pass
+            results.append({"ok": True, "result": out, "ts": int(now)})
+        except Exception as e:
+            results.append({"ok": False, "error": str(e), "ts": int(now)})
+    return results
+
+
+def actions_loop():
+    while True:
+        try:
+            rules = load_actions()
+            active = [r for r in rules if r.get("enabled", True)]
+            modules = load_modules()
+            need_state = any((r.get("trigger") or {}).get("type") == "state" for r in active)
+            states = module_states(modules) if need_state else {}
+            now = time.time()
+            for r in active:
+                aid = r.get("id")
+                trig = r.get("trigger") or {}
+                if trig.get("type") == "time":
+                    lt = time.localtime(now)
+                    if trig.get("days") and lt.tm_wday not in trig.get("days"):
+                        continue
+                    if time.strftime("%H:%M", lt) != trig.get("at"):
+                        continue
+                    key = time.strftime("%Y-%m-%d %H:%M", lt)
+                    with ACTION_LOCK:
+                        if ACTION_TIME.get(aid) == key:
+                            continue
+                        ACTION_TIME[aid] = key
+                    _run_rule_actions(r, modules, now)
+                else:
+                    src_id = trig.get("module_id")
+                    info = states.get(src_id)
+                    if not info or not info.get("enabled", True):
+                        with ACTION_LOCK:
+                            ACTION_STATE[aid] = False
+                        continue
+                    st = info.get("state") or {}
+                    field = trig.get("field")
+                    if field not in st:
+                        with ACTION_LOCK:
+                            ACTION_STATE[aid] = False
+                        continue
+                    cond = _rule_compare(st.get(field), trig.get("op") or "eq", trig.get("value"))
+                    with ACTION_LOCK:
+                        prev = ACTION_STATE.get(aid, False)
+                        ACTION_STATE[aid] = bool(cond)
+                    if cond and not prev:
+                        _run_rule_actions(r, modules, now)
+        except Exception:
+            pass
+        time.sleep(5.0)
+
+
+def load_screens():
+    if not os.path.exists(SCREENS_FILE):
+        mods = load_modules()
+        screens = [{"id": "screen-default", "name": "Glowny", "modules": [m.get("id") for m in mods if m.get("id")]}]
+        save_screens(screens)
+        return screens
+    data = _read_json_file(SCREENS_FILE, [])
+    return data if isinstance(data, list) else []
+
+
+def save_screens(screens):
+    _write_json_file(SCREENS_FILE, screens)
+
+
+def normalize_screen(raw):
+    if not isinstance(raw, dict):
+        raise ValueError("ekran musi byc obiektem JSON")
+    name = str(raw.get("name") or "").strip()
+    if not name:
+        raise ValueError("podaj nazwe ekranu")
+    if len(name) > 60:
+        name = name[:60]
+    mods = raw.get("modules")
+    if not isinstance(mods, list):
+        mods = []
+    known = set(m.get("id") for m in load_modules())
+    out_ids = []
+    for mid in mods:
+        s = str(mid or "").strip()
+        if s and s in known and s not in out_ids:
+            out_ids.append(s)
+    sid = str(raw.get("id") or "").strip() or ("scr-" + uuid.uuid4().hex[:10])
+    if len(sid) > 64 or not re.match(r"^[0-9A-Za-z_.\-]+$", sid):
+        raise ValueError("nieprawidlowy identyfikator ekranu")
+    return {"id": sid, "name": name, "modules": out_ids}
+
+
+def save_module_from_post(data):
+    typ = str(data.get("type") or "").strip().lower()
+    if typ not in MODULE_TYPES:
+        raise ValueError("typ modulu musi byc tuya, devmon, ipmon, clock lub heating")
+    cfg = data.get("config") if isinstance(data.get("config"), dict) else {}
+    if not cfg:
+        for k in ("device_id", "monitor_id", "name", "ip", "key", "local_key", "id", "gwId", "version", "dp",
+                  "method", "port", "enabled", "monitor_ip", "monitor_data", "monitor_enabled"):
+            if k in data:
+                cfg[k] = data.get(k)
+    name = str(data.get("name") or "").strip()
+    enabled = _bool_flag(data.get("enabled"), True)
+    updated = False
+    if typ == "tuya":
+        raw_dev = dict(cfg)
+        if raw_dev.get("device_id") and not raw_dev.get("id"):
+            raw_dev["id"] = raw_dev.get("device_id")
+        if name and not raw_dev.get("name"):
+            raw_dev["name"] = name
+        dev = normalize_device(raw_dev)
+        with DATA_LOCK:
+            devices = load_devices()
+            for i, d in enumerate(devices):
+                if d.get("id") == dev["id"]:
+                    devices[i] = dev
+                    updated = True
+                    break
+            if not updated:
+                devices.append(dev)
+            save_devices(devices)
+        mid = "tuya:" + dev["id"]
+        mod_name = name or dev.get("name") or dev["id"]
+        mod_cfg = {"device_id": dev["id"]}
+    elif typ == "devmon":
+        did = str(cfg.get("device_id") or "").strip()
+        if not did:
+            raise ValueError("wybierz urzadzenie Tuya do monitorowania")
+        with DATA_LOCK:
+            devices = load_devices()
+            dev = None
+            for d in devices:
+                if d.get("id") == did:
+                    dev = d
+                    break
+            if not dev:
+                raise ValueError("nie ma takiego urzadzenia Tuya")
+            if "monitor_ip" in cfg:
+                dev["monitor_ip"] = _bool_flag(cfg.get("monitor_ip"))
+            if "monitor_data" in cfg:
+                dev["monitor_data"] = _bool_flag(cfg.get("monitor_data"))
+            if "monitor_enabled" in cfg:
+                dev["monitor_enabled"] = _bool_flag(cfg.get("monitor_enabled"))
+            save_devices(devices)
+        mid = "devmon:" + did
+        mod_name = name or ((dev.get("name") or did) + " - monitoring")
+        mod_cfg = {"device_id": did}
+    elif typ == "ipmon":
+        raw_mon = dict(cfg)
+        if raw_mon.get("monitor_id") and not raw_mon.get("id"):
+            raw_mon["id"] = raw_mon.get("monitor_id")
+        if name and not raw_mon.get("name"):
+            raw_mon["name"] = name
+        mon = normalize_monitor(raw_mon)
+        with DATA_LOCK:
+            monitors = load_monitors()
+            for i, m in enumerate(monitors):
+                if str(m.get("id") or "") == str(mon.get("id") or ""):
+                    monitors[i] = mon
+                    updated = True
+                    break
+            if not updated:
+                monitors.append(mon)
+            save_monitors(monitors)
+        mid = "ipmon:" + str(mon["id"])
+        mod_name = name or mon.get("name") or mon.get("ip") or mid
+        mod_cfg = {"monitor_id": str(mon["id"])}
+    else:
+        mid = typ
+        mod_name = name or ("Zegar" if typ == "clock" else "Ogrzewanie")
+        mod_cfg = {}
+    with MODULE_LOCK:
+        doc = _read_modules_doc()
+        doc, _ = _sync_modules_doc(doc)
+        hidden = [h for h in (doc.get("hidden") or []) if h != mid]
+        existing = None
+        new_mods = []
+        for m in doc.get("modules") or []:
+            if m.get("id") == mid:
+                existing = m
+            else:
+                new_mods.append(m)
+        if existing is not None:
+            updated = True
+            if "enabled" not in data:
+                enabled = bool(existing.get("enabled", True))
+        item = {"id": mid, "type": typ, "name": mod_name, "config": mod_cfg, "enabled": enabled}
+        new_mods.append(item)
+        doc["modules"] = new_mods
+        doc["hidden"] = hidden
+        _write_modules_doc(doc)
+        m_copy = dict(item)
+    devices = load_devices()
+    monitors = load_monitors()
+    pub = _public_module(m_copy, devices, monitors)
+    pub["updated"] = updated
+    return pub
+
+
+def delete_module(mid):
+    load_modules()
+    with MODULE_LOCK:
+        doc = _read_modules_doc()
+        mods = doc.get("modules") or []
+        found = False
+        new_mods = []
+        for m in mods:
+            if m.get("id") == mid:
+                found = True
+            else:
+                new_mods.append(m)
+        if not found:
+            return False
+        hidden = list(doc.get("hidden") or [])
+        if mid not in hidden:
+            hidden.append(mid)
+        doc["modules"] = new_mods
+        doc["hidden"] = hidden
+        _write_modules_doc(doc)
+        return True
+
+
 def discover_with_config(seconds, sweep):
     found = tuya_proto.discover(seconds=seconds, sweep=sweep)
     known = {}
@@ -1623,6 +2277,16 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/problems":
             self._json(200, {"ok": True, "problems": problems_snapshot()})
             return
+        if path == "/api/modules":
+            include_state = query.get("state", "1") != "0"
+            self._json(200, {"ok": True, "modules": modules_with_state(include_state)})
+            return
+        if path == "/api/actions":
+            self._json(200, {"ok": True, "actions": load_actions()})
+            return
+        if path == "/api/screens":
+            self._json(200, {"ok": True, "screens": load_screens()})
+            return
         if path == "/api/discover":
             try:
                 seconds = float(query.get("seconds", "5"))
@@ -1668,6 +2332,97 @@ class Handler(BaseHTTPRequestHandler):
             data = self._read_json()
         except ValueError as e:
             self._json(400, {"ok": False, "error": str(e)})
+            return
+        if path == "/api/modules":
+            try:
+                mod = save_module_from_post(data)
+            except ValueError as e:
+                self._json(400, {"ok": False, "error": str(e)})
+                return
+            except Exception as e:
+                self._json(500, {"ok": False, "error": "%s: %s" % (type(e).__name__, e)})
+                return
+            self._json(200, {"ok": True, "module": mod, "updated": bool(mod.get("updated"))})
+            return
+        if path.startswith("/api/modules/"):
+            rest = path[len("/api/modules/"):].split("/")
+            if len(rest) == 2 and rest[1] == "enabled":
+                mid = unquote(rest[0])
+                enabled = _bool_flag(data.get("enabled"))
+                load_modules()
+                found_mod = False
+                target_typ = None
+                target_cfg = {}
+                with MODULE_LOCK:
+                    doc = _read_modules_doc()
+                    for m in doc.get("modules") or []:
+                        if m.get("id") == mid:
+                            m["enabled"] = enabled
+                            found_mod = True
+                            target_typ = m.get("type")
+                            target_cfg = dict(m.get("config") or {})
+                            break
+                    if found_mod:
+                        _write_modules_doc(doc)
+                if not found_mod:
+                    self._json(404, {"ok": False, "error": "nie ma takiego modulu"})
+                    return
+                if target_typ == "ipmon":
+                    with DATA_LOCK:
+                        mons = load_monitors()
+                        for mo in mons:
+                            if str(mo.get("id") or "") == str(target_cfg.get("monitor_id") or ""):
+                                mo["enabled"] = enabled
+                                save_monitors(mons)
+                                break
+                elif target_typ == "devmon":
+                    with DATA_LOCK:
+                        devs = load_devices()
+                        for d in devs:
+                            if d.get("id") == target_cfg.get("device_id"):
+                                d["monitor_enabled"] = enabled
+                                save_devices(devs)
+                                break
+                self._json(200, {"ok": True, "enabled": enabled})
+                return
+        if path == "/api/actions":
+            try:
+                act = normalize_action(data)
+            except ValueError as e:
+                self._json(400, {"ok": False, "error": str(e)})
+                return
+            updated = False
+            with MODULE_LOCK:
+                actions = load_actions()
+                for i, a in enumerate(actions):
+                    if a.get("id") == act["id"]:
+                        actions[i] = act
+                        updated = True
+                        break
+                if not updated:
+                    actions.append(act)
+                save_actions(actions)
+            self._json(200, {"ok": True, "action": act, "updated": updated})
+            return
+        if path == "/api/screens":
+            try:
+                scr = normalize_screen(data)
+            except ValueError as e:
+                self._json(400, {"ok": False, "error": str(e)})
+                return
+            load_screens()
+            updated = False
+            with MODULE_LOCK:
+                screens = load_screens()
+                for i, s in enumerate(screens):
+                    if s.get("id") == scr["id"]:
+                        screens[i] = scr
+                        updated = True
+                        break
+                if not updated:
+                    screens.append(scr)
+                save_screens(screens)
+            self._json(200, {"ok": True, "screen": scr, "updated": updated})
             return
         if path == "/api/settings":
             with HISTORY_LOCK:
@@ -1936,6 +2691,36 @@ class Handler(BaseHTTPRequestHandler):
                 save_settings(cur)
             self._json(200, {"ok": True, "settings": cur})
             return
+        if path.startswith("/api/modules/"):
+            mid = unquote(path[len("/api/modules/"):])
+            if not delete_module(mid):
+                self._json(404, {"ok": False, "error": "nie ma takiego modulu"})
+                return
+            self._json(200, {"ok": True, "removed": mid})
+            return
+        if path.startswith("/api/actions/"):
+            aid = unquote(path[len("/api/actions/"):])
+            with MODULE_LOCK:
+                actions = load_actions()
+                new_actions = [a for a in actions if a.get("id") != aid]
+                if len(new_actions) == len(actions):
+                    self._json(404, {"ok": False, "error": "nie ma takiej akcji"})
+                    return
+                save_actions(new_actions)
+            self._json(200, {"ok": True, "removed": aid})
+            return
+        if path.startswith("/api/screens/"):
+            sid = unquote(path[len("/api/screens/"):])
+            load_screens()
+            with MODULE_LOCK:
+                screens = load_screens()
+                new_screens = [s for s in screens if s.get("id") != sid]
+                if len(new_screens) == len(screens):
+                    self._json(404, {"ok": False, "error": "nie ma takiego ekranu"})
+                    return
+                save_screens(new_screens)
+            self._json(200, {"ok": True, "removed": sid})
+            return
         if path.startswith("/api/monitors/"):
             mid = unquote(path[len("/api/monitors/"):])
             with DATA_LOCK:
@@ -2002,6 +2787,9 @@ def main():
     tm = threading.Thread(target=ip_monitor_loop)
     tm.daemon = True
     tm.start()
+    tx = threading.Thread(target=actions_loop)
+    tx.daemon = True
+    tx.start()
     ThreadedHTTPServer((host, port), Handler).serve_forever()
 
 
