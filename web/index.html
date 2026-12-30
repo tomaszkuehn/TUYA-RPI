@@ -261,6 +261,50 @@ button.act:disabled { opacity: 0.5; cursor: wait; }
   background:
     linear-gradient(135deg, transparent 0 42%, var(--muted) 42% 50%, transparent 50% 62%, var(--muted) 62% 70%, transparent 70% 80%, var(--muted) 80% 88%, transparent 88%);
 }
+#screenDash.screen-free { display: block; position: relative; }
+#screenDash.screen-free .card {
+  position: absolute;
+  margin: 0;
+  max-width: none;
+  overflow: hidden;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  box-sizing: border-box;
+}
+#screenDash.screen-free .card::-webkit-scrollbar { width: 0; height: 0; display: none; }
+#screenDash.screen-free .card .row { touch-action: none; }
+#screenDash.screen-free .card.dragging {
+  z-index: 40;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, .4);
+  user-select: none;
+}
+#screenDash.screen-free .tile-grip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: move;
+  user-select: none;
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1;
+  touch-action: none;
+}
+#screenDash.screen-free .tile-resize {
+  display: block;
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  width: 18px;
+  height: 18px;
+  cursor: nwse-resize;
+  touch-action: none;
+  opacity: .65;
+  background:
+    linear-gradient(135deg, transparent 0 42%, var(--muted) 42% 50%, transparent 50% 62%, var(--muted) 62% 70%, transparent 70% 80%, var(--muted) 80% 88%, transparent 88%);
+}
 .badge {
   padding: 3px 10px;
   border-radius: 999px;
@@ -475,6 +519,11 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
 .daychecks label { flex-direction: row; align-items: center; gap: 4px; color: var(--text); font-size: 13px; }
 .modchecklist { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px; margin-top: 6px; }
 .modchecklist label { flex-direction: row; align-items: center; gap: 8px; color: var(--text); font-size: 14px; }
+.mod-screen-card { overflow: hidden; scrollbar-width: none; -ms-overflow-style: none; }
+.mod-screen-card::-webkit-scrollbar { width: 0; height: 0; display: none; }
+.mod-screen-card .row { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.mod-screen-card .name { font-size: 17px; font-weight: 600; min-width: 0; overflow-wrap: anywhere; text-align: left; }
+.mod-screen-card .tile-tools { margin-left: auto; align-items: center; }
 .mod-screen-card .tiles { margin-top: 10px; }
 .mod-screen-card .mod-meta { color: var(--muted); font-size: 12px; margin-top: 4px; }
 .mod-screen-card .scr-clock-time { font-size: 34px; font-weight: 700; letter-spacing: 1px; }
@@ -561,7 +610,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     <div id="monitorCard" class="card monitor-card" role="button" tabindex="0" title="Przejdź do monitoringu">
       <div class="row">
         <div class="name">Monitoring</div>
-        <span class="tile-tools"><span class="tile-grip" title="Przeciągnij kafelek">⠿</span></span>
+        <span class="tile-tools"><span id="monLegacyBadge" class="badge online">OK</span><span class="tile-grip" title="Przeciągnij kafelek">⠿</span></span>
       </div>
       <div class="mon-indicator-wrap">
         <span id="monIndicator" class="mon-indicator"></span>
@@ -572,7 +621,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     <div id="clockCard" class="card clock-card">
       <div class="row">
         <div class="name">Zegar</div>
-        <span class="tile-tools"><span class="tile-grip" title="Przeciągnij kafelek">⠿</span></span>
+        <span class="tile-tools"><span class="badge online">OK</span><span class="tile-grip" title="Przeciągnij kafelek">⠿</span></span>
       </div>
       <div class="clock-body">
         <canvas id="clockAnalog" class="clock-analog" hidden></canvas>
@@ -591,6 +640,8 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     <div class="toolbar">
       <span id="screenName" class="screen-title"></span>
       <button id="btnScreenRefresh" class="act primary" type="button">Odswiez</button>
+      <button id="btnScreenLayoutMode" class="act" type="button">Widok listy</button>
+      <button id="btnScreenLayoutReset" class="act" type="button">Reset ukladu</button>
       <span id="screenInfo" class="muted"></span>
     </div>
     <div id="screenDash" class="grid"></div>
@@ -1033,6 +1084,11 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
   var editingScreenId = null;
   var currentScreenId = '';
   var currentSlug = '';
+  var screenLayout = { mode: 'free', rects: {} };
+  var screenLayoutFor = '';
+  var screenVisualRects = {};
+  var screenDragging = false;
+  var SCREEN_LAYOUT_PREFIX = 'tuyaScreenLayout_v1:';
   var heatOpen = false;
   var heatData = null;
   var heatKey = '';
@@ -2206,6 +2262,8 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     ind.className = 'mon-indicator' + (bad ? ' bad' : '');
     lbl.className = 'mon-label' + (bad ? ' bad' : '');
     lbl.textContent = bad ? 'Uwaga problem' : 'Bez zakłóceń';
+    var mb = $('monLegacyBadge');
+    if (mb) { mb.className = 'badge ' + (bad ? 'err' : 'online'); mb.textContent = bad ? 'AWARIA' : 'OK'; }
     var card = $('monitorCard');
     if (card) {
       card.title = bad
@@ -4067,6 +4125,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
       }
       currentScreenId = scr.id;
       currentSlug = scr.slug || slug;
+      loadScreenLayoutFor(currentScreenId);
       if ($('screenName')) $('screenName').textContent = scr.name || '';
       markMenuScreens();
       return refreshScreenView();
@@ -4078,7 +4137,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
   var screenRefreshing = false;
   function refreshScreenView() {
     if (!currentScreenId) return Promise.resolve();
-    if (screenRefreshing) return Promise.resolve();
+    if (screenRefreshing || screenDragging) return Promise.resolve();
     screenRefreshing = true;
     return api('/api/modules?state=1').then(function (j) {
       modulesList = j.modules || [];
@@ -4093,6 +4152,225 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     }).catch(function (e) {
       if ($('screenInfo')) $('screenInfo').textContent = 'Blad: ' + e.message;
     }).then(function () { screenRefreshing = false; });
+  }
+
+  function loadScreenLayoutFor(sid) {
+    if (screenLayoutFor === sid) return screenLayout;
+    var out = { mode: 'free', rects: {} };
+    try {
+      var raw = localStorage.getItem(SCREEN_LAYOUT_PREFIX + sid);
+      if (raw) {
+        var j = JSON.parse(raw);
+        if (j && typeof j === 'object') {
+          if (j.mode === 'free' || j.mode === 'list') out.mode = j.mode;
+          if (j.rects && typeof j.rects === 'object') {
+            Object.keys(j.rects).forEach(function (k) {
+              var x = j.rects[k];
+              if (!x || typeof x !== 'object') return;
+              var vals = [x.x, x.y, x.w, x.h];
+              for (var i = 0; i < vals.length; i++) {
+                if (typeof vals[i] !== 'number' || !isFinite(vals[i])) return;
+              }
+              out.rects[k] = {
+                x: Math.max(0, snap10(x.x)), y: Math.max(0, snap10(x.y)),
+                w: Math.max(160, snap10(x.w)), h: Math.max(80, snap10(x.h))
+              };
+            });
+          }
+        }
+      }
+    } catch (e) {}
+    screenLayout = out;
+    screenLayoutFor = sid;
+    updateScreenLayoutBtn();
+    return out;
+  }
+
+  function saveScreenLayout() {
+    if (!screenLayoutFor) return;
+    try { localStorage.setItem(SCREEN_LAYOUT_PREFIX + screenLayoutFor, JSON.stringify(screenLayout)); } catch (e) {}
+  }
+
+  function updateScreenLayoutBtn() {
+    var b = $('btnScreenLayoutMode');
+    if (b) b.textContent = screenLayout.mode === 'free' ? 'Widok listy' : 'Widok kafelkow';
+  }
+
+  function updateScreenDashHeight() {
+    var box = $('screenDash');
+    if (!box) return;
+    if (!box.classList.contains('screen-free')) { box.style.height = ''; return; }
+    var maxBottom = 0;
+    Object.keys(screenVisualRects).forEach(function (k) {
+      var r = screenVisualRects[k];
+      if (r && r.y + r.h > maxBottom) maxBottom = r.y + r.h;
+    });
+    box.style.height = maxBottom + 'px';
+  }
+
+  function screenRectsOverlap(a, b) {
+    var g = 10;
+    return a.x < b.x + b.w + g && a.x + a.w + g > b.x && a.y < b.y + b.h + g && a.y + a.h + g > b.y;
+  }
+
+  function applyScreenLayout(box) {
+    box = box || $('screenDash');
+    if (!box) return;
+    if (!currentScreenId) { box.className = 'grid'; box.style.height = ''; return; }
+    var lay = loadScreenLayoutFor(currentScreenId);
+    updateScreenLayoutBtn();
+    var cards = box.querySelectorAll('[data-screen-mod]');
+    if (lay.mode !== 'free') {
+      box.className = 'grid';
+      box.style.height = '';
+      screenVisualRects = {};
+      for (var i0 = 0; i0 < cards.length; i0++) {
+        cards[i0].style.left = ''; cards[i0].style.top = '';
+        cards[i0].style.width = ''; cards[i0].style.height = '';
+        cards[i0].classList.remove('dragging');
+      }
+      return;
+    }
+    box.className = 'screen-free';
+    var W = Math.max(220, Math.floor(box.clientWidth || (box.parentNode ? box.parentNode.clientWidth : 0) || 800));
+    var gap = 20;
+    var cols = W >= 900 ? 2 : 1;
+    var colW = Math.max(220, Math.floor((W - gap * (cols - 1)) / cols / 10) * 10);
+    var defs = {};
+    var x = 0, y = 0, rowH = 0, col = 0;
+    for (var d = 0; d < cards.length; d++) {
+      var dk = cards[d].getAttribute('data-screen-mod');
+      var dm = moduleStateMap[dk];
+      var dt = dm ? dm.type : '';
+      var dh = dt === 'clock' ? 160 : (dt === 'monstatus' ? 200 : (dt === 'heating' ? 190 : ((dt === 'devmon' || dt === 'ipmon') ? 210 : 220)));
+      if (col >= cols) { col = 0; y += rowH + gap; rowH = 0; }
+      var w0 = Math.min(colW, W);
+      defs[dk] = { x: snap10(col * (colW + gap)), y: snap10(y), w: snap10(w0), h: snap10(dh) };
+      rowH = Math.max(rowH, dh);
+      col++;
+    }
+    var placed = [];
+    screenVisualRects = {};
+    for (var c = 0; c < cards.length; c++) {
+      var key = cards[c].getAttribute('data-screen-mod');
+      var src = lay.rects[key] || defs[key];
+      var r = { x: src.x, y: src.y, w: src.w, h: src.h };
+      if (r.w > W) r.w = Math.max(160, floor10(W));
+      if (r.w < 160) r.w = 160;
+      if (r.h < 80) r.h = 80;
+      if (r.x + r.w > W) r.x = Math.max(0, floor10(W - r.w));
+      if (r.x < 0) r.x = 0;
+      if (r.y < 0) r.y = 0;
+      var guard = 0;
+      while (guard < 1000) {
+        var hit = null;
+        for (var p = 0; p < placed.length; p++) {
+          if (screenRectsOverlap(r, placed[p])) { hit = placed[p]; break; }
+        }
+        if (!hit) break;
+        var nx = snap10(hit.x + hit.w + 10);
+        if (nx > r.x && nx + r.w <= W) r.x = nx;
+        else r.y = snap10(hit.y + hit.h + 10);
+        if (r.x < 0) r.x = 0;
+        if (r.y < 0) r.y = 0;
+        guard++;
+      }
+      placed.push(r);
+      screenVisualRects[key] = r;
+    }
+    for (var u = 0; u < cards.length; u++) {
+      var card = cards[u];
+      var ck = card.getAttribute('data-screen-mod');
+      var rr = screenVisualRects[ck];
+      card.classList.remove('dragging');
+      card.style.left = rr.x + 'px';
+      card.style.top = rr.y + 'px';
+      card.style.width = rr.w + 'px';
+      card.style.height = rr.h + 'px';
+      if (card.scrollWidth > card.clientWidth + 1) {
+        var nw = Math.min(snapUp10(card.scrollWidth + 1), Math.max(160, floor10(W)));
+        if (nw > rr.w) { rr.w = nw; card.style.width = rr.w + 'px'; }
+      }
+      if (card.scrollHeight > card.clientHeight + 1) {
+        var nh = snapUp10(card.scrollHeight + 1);
+        if (nh > rr.h) { rr.h = nh; card.style.height = rr.h + 'px'; }
+      }
+    }
+    updateScreenDashHeight();
+  }
+
+  function startScreenDrag(e, card, key, resizeMode) {
+    var src = screenVisualRects[key];
+    if (!src) return;
+    var startX = e.clientX, startY = e.clientY;
+    var orig = { x: src.x, y: src.y, w: src.w, h: src.h };
+    var cur = { x: src.x, y: src.y, w: src.w, h: src.h };
+    var moved = false;
+    screenDragging = true;
+    card.classList.add('dragging');
+    function collides(x, y, w, h) {
+      var rr = { x: x, y: y, w: w, h: h };
+      for (var k in screenVisualRects) {
+        if (k === key) continue;
+        var o = screenVisualRects[k];
+        if (o && screenRectsOverlap(rr, o)) return true;
+      }
+      return false;
+    }
+    function onMove(ev) {
+      var dx = ev.clientX - startX, dy = ev.clientY - startY;
+      if (!moved && Math.abs(dx) < 4 && Math.abs(dy) < 4) return;
+      moved = true;
+      if (ev.cancelable) ev.preventDefault();
+      var box = $('screenDash');
+      var W = Math.max(220, Math.floor((box && box.clientWidth) || 0));
+      if (!resizeMode) {
+        var nx = snap10(orig.x + dx), ny = snap10(orig.y + dy);
+        nx = Math.max(0, Math.min(Math.max(0, floor10(W - cur.w)), nx));
+        if (ny < 0) ny = 0;
+        if (!collides(nx, ny, cur.w, cur.h)) { cur.x = nx; cur.y = ny; }
+        else if (!collides(nx, cur.y, cur.w, cur.h)) { cur.x = nx; }
+        else if (!collides(cur.x, ny, cur.w, cur.h)) { cur.y = ny; }
+      } else {
+        var nw = Math.max(160, Math.min(snap10(orig.w + dx), Math.max(160, floor10(W - cur.x))));
+        var nh = Math.max(80, snap10(orig.h + dy));
+        var bestW = cur.w, bestH = cur.h;
+        function trySize(tw, th) {
+          if (collides(cur.x, cur.y, tw, th)) return false;
+          card.style.width = tw + 'px';
+          card.style.height = th + 'px';
+          return card.scrollWidth <= card.clientWidth + 1 && card.scrollHeight <= card.clientHeight + 1;
+        }
+        if (trySize(nw, nh)) { bestW = nw; bestH = nh; }
+        else if (trySize(nw, cur.h)) { bestW = nw; }
+        else if (trySize(cur.w, nh)) { bestH = nh; }
+        cur.w = bestW; cur.h = bestH;
+        card.style.width = cur.w + 'px';
+        card.style.height = cur.h + 'px';
+      }
+      card.style.left = cur.x + 'px';
+      card.style.top = cur.y + 'px';
+      card.style.width = cur.w + 'px';
+      card.style.height = cur.h + 'px';
+      screenVisualRects[key] = cur;
+      updateScreenDashHeight();
+    }
+    function onUp() {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      card.classList.remove('dragging');
+      screenDragging = false;
+      if (moved) {
+        screenLayout.rects[key] = { x: cur.x, y: cur.y, w: cur.w, h: cur.h };
+        saveScreenLayout();
+        screenVisualRects[key] = cur;
+        updateScreenDashHeight();
+      }
+    }
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
   }
 
   function screenBadge(ok, text, extraClass) {
@@ -4131,7 +4409,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
         var btnCls = 'power' + (online ? (on ? ' on' : ' off') : ' offline');
         var btnTxt = !online ? 'BRAK POLACZENIA' : (on ? 'WLACZONE' : 'WYLACZONE');
         html += '<div class="card device mod-screen-card" data-screen-mod="' + esc(m.id) + '">' +
-          '<div class="row"><div class="name">' + esc(m.name) + '</div><span class="tile-tools">' + badge + '</span></div>' +
+          '<div class="row"><div class="name">' + esc(m.name) + '</div><span class="tile-tools">' + badge + '<span class="tile-grip" title="Przeciagnij modul">&#8942;&#8942;</span></span></div>' +
           '<div class="ctlbar">' +
             '<span class="sumlink" role="button" tabindex="0" data-dev-details="' + esc(m.id) + '">Szczegoly &rsaquo;</span>' +
             '<button class="' + btnCls + '" type="button" data-screen-toggle="' + esc(m.id) + '"' + ((online && !disabledMod) ? '' : ' disabled') + '>' +
@@ -4143,7 +4421,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
             '<div class="tile"><div class="lbl">Napiecie</div><div class="val">' + esc(fmt(st.voltage_v, 'V', 1)) + '</div></div>' +
             '<div class="tile"><div class="lbl">Prad</div><div class="val">' + esc(fmt(st.current_a, 'A', 3)) + '</div></div>' +
             '<div class="tile"><div class="lbl">Energia</div><div class="val">' + esc(fmt(st.energy_kwh, 'kWh', 3)) + '</div></div>' +
-          '</div></div>';
+          '</div><span class="tile-resize" title="Zmien rozmiar"></span></div>';
       } else if (m.type === 'devmon' || m.type === 'ipmon') {
         var enabled = !disabledMod && st.enabled !== false;
         var ipState = st.ip_state || 'pending';
@@ -4151,7 +4429,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
         var badgeTxt = !enabled ? 'WYLACZONY' : ipStateText(ipState);
         var badgeCls = !enabled ? 'off' : (bad ? 'err' : (ipState === 'ok' ? 'online' : ''));
         html += '<div class="card mod-screen-card" data-screen-mod="' + esc(m.id) + '">' +
-          '<div class="row"><div class="name">' + esc(m.name) + '</div><span class="tile-tools"><span class="badge ' + badgeCls + '">' + esc(badgeTxt) + '</span></span></div>' +
+          '<div class="row"><div class="name">' + esc(m.name) + '</div><span class="tile-tools"><span class="badge ' + badgeCls + '">' + esc(badgeTxt) + '</span><span class="tile-grip" title="Przeciagnij modul">&#8942;&#8942;</span></span></div>' +
           '<div class="mod-meta">' + esc(m.type === 'ipmon' ? ((st.ip || '') + ' - ' + (st.method === 'tcp' ? 'TCP' : 'ping')) : 'Monitoring urzadzenia Tuya') + '</div>' +
           '<div class="tiles">' +
             '<div class="tile"><div class="lbl">IP</div><div class="val">' + esc(ipStateText(ipState)) + '</div></div>' +
@@ -4161,15 +4439,15 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
           '</div>' +
           (st.ip_error ? '<div class="mod-meta">' + esc(st.ip_error) + '</div>' : '') +
           '<div class="ctlbar"><span class="sumlink" role="button" tabindex="0" data-mon-details="' + esc(m.id) + '">Szczegoly &rsaquo;</span></div>' +
-          '</div>';
+          '<span class="tile-resize" title="Zmien rozmiar"></span></div>';
       } else if (m.type === 'clock') {
         html += '<div class="card mod-screen-card" data-screen-mod="' + esc(m.id) + '">' +
-          '<div class="row"><div class="name">' + esc(m.name) + '</div><span class="tile-tools"><span class="badge ' + (disabledMod ? 'off' : 'online') + '">' + (disabledMod ? 'WYLACZONY' : 'OK') + '</span></span></div>' +
-          '<div class="clock-body"><div class="scr-clock-time">--:--</div><div class="scr-clock-date">-</div><div class="scr-clock-day">-</div></div></div>';
+          '<div class="row"><div class="name">' + esc(m.name) + '</div><span class="tile-tools"><span class="badge ' + (disabledMod ? 'off' : 'online') + '">' + (disabledMod ? 'WYLACZONY' : 'OK') + '</span><span class="tile-grip" title="Przeciagnij modul">&#8942;&#8942;</span></span></div>' +
+          '<div class="clock-body"><div class="scr-clock-time">--:--</div><div class="scr-clock-date">-</div><div class="scr-clock-day">-</div></div><span class="tile-resize" title="Zmien rozmiar"></span></div>';
       } else if (m.type === 'heating') {
         var hOk = !!st.online && !disabledMod;
         html += '<div class="card mod-screen-card" data-screen-mod="' + esc(m.id) + '">' +
-          '<div class="row"><div class="name">' + esc(m.name) + '</div><span class="tile-tools"><span class="badge ' + (hOk ? 'online' : (disabledMod ? 'off' : 'err')) + '">' + (disabledMod ? 'WYLACZONY' : (hOk ? 'ONLINE' : 'OFFLINE')) + '</span></span></div>' +
+          '<div class="row"><div class="name">' + esc(m.name) + '</div><span class="tile-tools"><span class="badge ' + (hOk ? 'online' : (disabledMod ? 'off' : 'err')) + '">' + (disabledMod ? 'WYLACZONY' : (hOk ? 'ONLINE' : 'OFFLINE')) + '</span><span class="tile-grip" title="Przeciagnij modul">&#8942;&#8942;</span></span></div>' +
           '<div class="tiles">' +
             '<div class="tile"><div class="lbl">Temperatura</div><div class="val">' + esc(fmt(st.temp_c, 'C', 1)) + '</div></div>' +
             '<div class="tile"><div class="lbl">Grzanie</div><div class="val">' + (st.heating ? 'WLACZONE' : 'WYLACZONE') + '</div></div>' +
@@ -4178,14 +4456,14 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
           '</div>' +
           '<div class="ctlbar"><span class="sumlink" role="button" tabindex="0" data-heat-details="1">Szczegoly &rsaquo;</span>' +
           '<button class="act" type="button" data-heat-panel="1">Panel ogrzewania &rsaquo;</button></div>' +
-          '</div>';
+          '<span class="tile-resize" title="Zmien rozmiar"></span></div>';
       } else if (m.type === 'monstatus') {
         var mOk = st.ok !== false && !st.problem && !disabledMod;
         html += '<div class="card monitor-card mod-screen-card" data-screen-mod="' + esc(m.id) + '">' +
-          '<div class="row"><div class="name">' + esc(m.name) + '</div><span class="tile-tools"><span class="badge ' + (disabledMod ? 'off' : (mOk ? 'online' : 'err')) + '">' + (disabledMod ? 'WYLACZONY' : (mOk ? 'OK' : 'AWARIA')) + '</span></span></div>' +
+          '<div class="row"><div class="name">' + esc(m.name) + '</div><span class="tile-tools"><span class="badge ' + (disabledMod ? 'off' : (mOk ? 'online' : 'err')) + '">' + (disabledMod ? 'WYLACZONY' : (mOk ? 'OK' : 'AWARIA')) + '</span><span class="tile-grip" title="Przeciagnij modul">&#8942;&#8942;</span></span></div>' +
           '<div class="mon-indicator-wrap"><span class="mon-indicator' + (mOk ? '' : ' bad') + '"></span><span class="mon-label' + (mOk ? '' : ' bad') + '">' + esc(st.label || (mOk ? 'Bez zaklocen' : 'Uwaga problem')) + '</span></div>' +
           (st.problems ? '<div class="mod-meta">Problemy monitoringu: ' + esc(st.problems) + '</div>' : '') +
-          '</div>';
+          '<span class="tile-resize" title="Zmien rozmiar"></span></div>';
       }
     });
     if (!html) html = '<div class="empty">Wybrane moduly nie istnieja. Odswiez ekran w Ustawieniach.</div>';
@@ -4251,6 +4529,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
       })(dets[dd]);
     }
     updateScreenClocks();
+    applyScreenLayout(box);
   }
 
   function closeDetailModal() {
@@ -4468,7 +4747,38 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
   $('btnCancelAction').addEventListener('click', function () { resetActionForm(); showMsg($('actInfo'), 'Anulowano edycje.', true); });
   $('btnSaveScreen').addEventListener('click', saveScreen);
   $('btnCancelScreen').addEventListener('click', function () { resetScreenForm(); showMsg($('scrInfo'), 'Anulowano edycje.', true); });
-  $('btnScreenRefresh').addEventListener('click', function () { loadScreensView(); });
+  $('btnScreenRefresh').addEventListener('click', function () { refreshScreenView(); });
+  $('btnScreenLayoutMode').addEventListener('click', function () {
+    if (!currentScreenId) return;
+    loadScreenLayoutFor(currentScreenId);
+    screenLayout.mode = screenLayout.mode === 'free' ? 'list' : 'free';
+    saveScreenLayout();
+    updateScreenLayoutBtn();
+    applyScreenLayout($('screenDash'));
+  });
+  $('btnScreenLayoutReset').addEventListener('click', function () {
+    if (!currentScreenId) return;
+    screenLayout = { mode: 'free', rects: {} };
+    screenLayoutFor = currentScreenId;
+    saveScreenLayout();
+    updateScreenLayoutBtn();
+    applyScreenLayout($('screenDash'));
+  });
+  $('screenDash').addEventListener('pointerdown', function (e) {
+    if (currentTab !== 'screens' || screenLayout.mode !== 'free') return;
+    if (e.button !== undefined && e.button !== 0) return;
+    var target = e.target;
+    if (target.closest('button, a, input, select, textarea, canvas, .sumlink, label')) return;
+    var card = target.closest('[data-screen-mod]');
+    if (!card) return;
+    var key = card.getAttribute('data-screen-mod');
+    if (!screenVisualRects[key]) return;
+    var isGrip = !!target.closest('.tile-grip');
+    var isResize = !!target.closest('.tile-resize');
+    var isRow = !!target.closest('.row');
+    if (!isGrip && !isResize && !isRow) return;
+    startScreenDrag(e, card, key, isResize);
+  });
   window.addEventListener('popstate', function () { setTab('screens'); });
   $('warnBadge').addEventListener('click', function (e) {
     e.stopPropagation();
@@ -4785,6 +5095,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
         });
         if (heatOpen) drawHeatingCharts();
       }
+      if (currentTab === 'screens') applyScreenLayout($('screenDash'));
     }, 200);
   });
 
