@@ -144,7 +144,7 @@ def _pkcs7_pad(data):
 def _pkcs7_unpad(data):
     n = data[-1]
     if n < 1 or n > 16:
-        raise ValueError("zle wypelnienie")
+        raise ValueError("złe wypelnienie")
     return data[:-n]
 
 
@@ -197,7 +197,7 @@ def aes_gcm_decrypt(key, iv, ct, tag, aad):
     j0 = iv + b"\x00\x00\x00\x01"
     expected = bytes([a ^ b for a, b in zip(_ghash(h, aad, ct), _encrypt_block(j0, rk))])
     if not hmac.compare_digest(expected, tag):
-        raise TuyaError("GCM: zly tag uwierzytelniajacy")
+        raise TuyaError("GCM: zły tag uwierzytelniający")
     pt = b""
     counter = 1
     for i in range(0, len(ct), 16):
@@ -231,14 +231,14 @@ class TuyaClient(object):
         try:
             return _pkcs7_unpad(aes_ecb_decrypt(raw, key))
         except ValueError:
-            raise TuyaError("nie udalo sie odszyfrowac - zly local key?")
+            raise TuyaError("nie udało się odszyfrować - zły local key?")
 
     def _recv_exact(self, n):
         buf = b""
         while len(buf) < n:
             chunk = self.sock.recv(n - len(buf))
             if not chunk:
-                raise TuyaError("polaczenie zamkniete przez urzadzenie")
+                raise TuyaError("połączenie zamknięte przez urządzenie")
             buf += chunk
         return buf
 
@@ -258,10 +258,10 @@ class TuyaClient(object):
         header = self._recv_exact(16)
         prefix, seqno, cmd, length = struct.unpack(">4I", header)
         if prefix != PREFIX:
-            raise TuyaError("zly prefiks ramki: %08X" % prefix)
+            raise TuyaError("zły prefiks ramki: %08X" % prefix)
         rest = self._recv_exact(length)
         if len(rest) < 12:
-            raise TuyaError("za krotka ramka")
+            raise TuyaError("za krótka ramka")
         retcode = struct.unpack(">I", rest[:4])[0]
         end_len = 36 if hmac_key else 8
         payload = rest[4:length - end_len]
@@ -279,10 +279,10 @@ class TuyaClient(object):
         header = self._recv_exact(18)
         prefix, unknown, seqno, cmd, length = struct.unpack(">IHIII", header)
         if prefix != PREFIX_6699_INT:
-            raise TuyaError("zly prefiks ramki 3.5: %08X" % prefix)
+            raise TuyaError("zły prefiks ramki 3.5: %08X" % prefix)
         rest = self._recv_exact(length + 4)
         if len(rest) < 32:
-            raise TuyaError("za krotka ramka 3.5")
+            raise TuyaError("za krótka ramka 3.5")
         tag = rest[-20:-4]
         body = rest[:-20]
         iv = body[:12]
@@ -312,7 +312,7 @@ class TuyaClient(object):
         try:
             self.sock = socket.create_connection((self.ip, 6668), 5)
         except Exception as e:
-            raise TuyaError("brak polaczenia z %s:6668 (%s)" % (self.ip, e))
+            raise TuyaError("brak połączenia z %s:6668 (%s)" % (self.ip, e))
         self.sock.settimeout(4)
         if self.version >= 3.4:
             self._negotiate()
@@ -347,7 +347,7 @@ class TuyaClient(object):
         self.remote_nonce = plain[:16]
         want = hmac.new(self.key, self.local_nonce, hashlib.sha256).digest()
         if not hmac.compare_digest(want, plain[16:48]):
-            raise TuyaError("handshake: zly HMAC (zly local key?)")
+            raise TuyaError("handshake: zły HMAC (zły local key?)")
         finish = hmac.new(self.key, self.remote_nonce, hashlib.sha256).digest()
         xored = bytes([a ^ b for (a, b) in zip(self.local_nonce, self.remote_nonce)])
         if self.version >= 3.5:
@@ -388,14 +388,14 @@ class TuyaClient(object):
                 if not payload:
                     continue
                 return self._decode_payload(payload)
-            raise TuyaError("brak odpowiedzi z urzadzenia")
+            raise TuyaError("brak odpowiedzi z urządzenia")
         hmac_key = self.local_key if self.version == 3.4 else None
         for _ in range(4):
             cmd, retcode, payload = self._recv_frame(hmac_key=hmac_key)
             if not payload:
                 continue
             return self._decode_payload(payload)
-        raise TuyaError("brak odpowiedzi z urzadzenia")
+        raise TuyaError("brak odpowiedzi z urządzenia")
 
     def status(self):
         self._connect()

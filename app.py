@@ -23,7 +23,7 @@ except ImportError:
 import tuya_proto
 from tuya_proto import TuyaClient, TuyaError, energy_from_dps
 
-VERSION = "0.5.5"
+VERSION = "0.5.6"
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(BASE_DIR, "web")
 DATA_DIR = os.environ.get("TUYA_DATA_DIR", os.path.join(BASE_DIR, "data"))
@@ -813,7 +813,7 @@ def flusher_loop():
 
 def normalize_device(raw):
     if not isinstance(raw, dict):
-        raise ValueError("urzadzenie musi byc obiektem JSON")
+        raise ValueError("urządzenie musi być obiektem JSON")
     d = {}
     def _flag(v):
         if v is None:
@@ -835,7 +835,7 @@ def normalize_device(raw):
     except Exception:
         version = "3.3"
     if version not in ("3.3", "3.4", "3.5"):
-        raise ValueError("wersja protokolu musi byc 3.3, 3.4 lub 3.5 (jest %s)" % version)
+        raise ValueError("wersja protokołu musi być 3.3, 3.4 lub 3.5 (jest %s)" % version)
     d["version"] = version
     d["dp"] = str(raw.get("dp") or "1").strip() or "1"
     d["name"] = str(raw.get("name") or "").strip() or d["id"][:10]
@@ -860,7 +860,7 @@ def parse_import(text):
         else:
             data = []
     if not isinstance(data, list):
-        raise ValueError("zly format JSON (oczekuje listy urzadzen)")
+        raise ValueError("zły format JSON (oczekuje listy urządzeń)")
     out = []
     for item in data:
         if not isinstance(item, dict):
@@ -869,7 +869,7 @@ def parse_import(text):
             continue
         out.append(normalize_device(item))
     if not out:
-        raise ValueError("nie znaleziono urzadzen z kluczem (key / local_key)")
+        raise ValueError("nie znaleziono urządzeń z kluczem (key / local_key)")
     return out
 
 
@@ -891,7 +891,7 @@ def query_device(dev, use_cache=True):
         version = float(dev["version"])
     except Exception:
         version = 3.3
-    last_err = "blad polaczenia"
+    last_err = "błąd połączenia"
     ok = False
     with get_lock(dev["id"]):
         for attempt in range(2):
@@ -899,7 +899,7 @@ def query_device(dev, use_cache=True):
                 st = TuyaClient(dev["id"], dev["ip"], dev["key"], version).status()
                 dps = st.get("dps") if isinstance(st, dict) else None
                 if not isinstance(dps, dict):
-                    raise TuyaError("brak dps w odpowiedzi urzadzenia")
+                    raise TuyaError("brak dps w odpowiedzi urządzenia")
                 base["online"] = True
                 base["on"] = bool(dps.get(dev["dp"]))
                 base["dps"] = dps
@@ -969,27 +969,27 @@ def save_monitors(monitors):
 
 def normalize_monitor(raw):
     if not isinstance(raw, dict):
-        raise ValueError("monitor musi byc obiektem JSON")
+        raise ValueError("monitor musi być obiektem JSON")
     name = str(raw.get("name") or "").strip()
     ip = str(raw.get("ip") or "").strip()
     if not ip:
         raise ValueError("brak adresu ip / hosta")
     if len(ip) > 253 or not re.match(r"^[0-9A-Za-z_.:\-]+$", ip):
-        raise ValueError("nieprawidlowy adres ip / host")
+        raise ValueError("nieprawidłowy adres ip / host")
     method = str(raw.get("method") or "ping").strip().lower()
     if method not in ("ping", "tcp"):
-        raise ValueError("metoda monitorowania musi byc ping lub tcp")
+        raise ValueError("metoda monitorowania musi być ping lub tcp")
     port = None
     if method == "tcp":
         try:
             port = int(raw.get("port") or 80)
         except Exception:
-            raise ValueError("nieprawidlowy port")
+            raise ValueError("nieprawidłowy port")
         if port < 1 or port > 65535:
-            raise ValueError("port musi byc w zakresie 1..65535")
+            raise ValueError("port musi być w zakresie 1..65535")
     mid = str(raw.get("id") or "").strip() or ("mon-" + uuid.uuid4().hex[:10])
     if len(mid) > 64 or not re.match(r"^[0-9A-Za-z_.\-]+$", mid):
-        raise ValueError("nieprawidlowy identyfikator monitora")
+        raise ValueError("nieprawidłowy identyfikator monitora")
     def _flag(v):
         if v is None:
             return True
@@ -1510,7 +1510,7 @@ def control_device(dev, action, value):
             st = client.status()
             dps = st.get("dps") if isinstance(st, dict) else None
             if not isinstance(dps, dict):
-                raise TuyaError("brak dps w odpowiedzi urzadzenia")
+                raise TuyaError("brak dps w odpowiedzi urządzenia")
             value = not bool(dps.get(dp))
             res = client.set_dp(dp, value)
     else:
@@ -1674,7 +1674,7 @@ def _module_state_for(m, st_by_dev, ss, now):
         did = cfg.get("device_id")
         st = st_by_dev.get(did)
         if not st:
-            return {"online": False, "on": None, "power_w": None, "voltage_v": None, "current_a": None, "energy_kwh": None, "problem": True, "error": "brak urzadzenia"}
+            return {"online": False, "on": None, "power_w": None, "voltage_v": None, "current_a": None, "energy_kwh": None, "problem": True, "error": "brak urządzenia"}
         en = st.get("energy") if isinstance(st.get("energy"), dict) else {}
         return {
             "online": bool(st.get("online")), "on": st.get("on"),
@@ -1738,7 +1738,7 @@ def _module_state_for(m, st_by_dev, ss, now):
         }
     if typ == "clock":
         lt = time.localtime(now)
-        days = ["Poniedzialek", "Wtorek", "Sroda", "Czwartek", "Piatek", "Sobota", "Niedziela"]
+        days = ["Poniedziałek", "Wtorek", "Środa", "Czwartek", "Piatek", "Sobota", "Niedziela"]
         return {
             "now": int(now), "time": time.strftime("%H:%M", lt), "time_s": time.strftime("%H:%M:%S", lt),
             "date": time.strftime("%d.%m.%Y", lt), "weekday": lt.tm_wday,
@@ -1762,7 +1762,7 @@ def _module_state_for(m, st_by_dev, ss, now):
         bad = len(probs) > 0
         return {
             "ok": not bad, "problems": len(probs),
-            "label": ("Uwaga problem" if bad else "Bez zaklocen"),
+            "label": ("Uwaga problem" if bad else "Bez zakłóceń"),
             "titles": [p.get("title") for p in probs],
             "problem": bad,
         }
@@ -1855,21 +1855,21 @@ def _rule_compare(actual, op, expected):
 
 def normalize_action(raw):
     if not isinstance(raw, dict):
-        raise ValueError("akcja musi byc obiektem JSON")
+        raise ValueError("akcja musi być obiektem JSON")
     name = str(raw.get("name") or "").strip()
     if not name:
-        raise ValueError("podaj nazwe akcji")
+        raise ValueError("podaj nazwę akcji")
     if len(name) > 80:
         name = name[:80]
     trig = raw.get("trigger") if isinstance(raw.get("trigger"), dict) else {}
     ttype = str(trig.get("type") or raw.get("trigger_type") or "state").strip().lower()
     if ttype not in ("state", "time"):
-        raise ValueError("typ wyzwalacza musi byc state lub time")
+        raise ValueError("typ wyzwalacza musi być state lub time")
     trigger = {"type": ttype}
     if ttype == "state":
         mid = str(trig.get("module_id") or raw.get("source_module_id") or "").strip()
         if not mid:
-            raise ValueError("wybierz modul zrodlowy")
+            raise ValueError("wybierz moduł źródłowy")
         field = str(trig.get("field") or raw.get("field") or "on").strip()
         op = str(trig.get("op") or raw.get("op") or "eq").strip().lower()
         if op not in RULE_OPS:
@@ -1879,7 +1879,7 @@ def normalize_action(raw):
     else:
         at = str(trig.get("at") or raw.get("at") or "").strip()
         if not re.match(r"^([01][0-9]|2[0-3]):[0-5][0-9]$", at):
-            raise ValueError("podaj godzine w formacie HH:MM")
+            raise ValueError("podaj godzinę w formacie HH:MM")
         days_raw = trig.get("days") if "days" in trig else raw.get("days")
         days = []
         if isinstance(days_raw, list) and days_raw:
@@ -1906,31 +1906,31 @@ def normalize_action(raw):
         mid = str(a.get("module_id") or "").strip()
         act = str(a.get("action") or "toggle").strip().lower()
         if not mid or act not in RULE_ACTIONS:
-            raise ValueError("akcja musi miec module_id oraz action on/off/toggle")
+            raise ValueError("akcja musi mieć module_id oraz action on/off/toggle")
         actions.append({"module_id": mid, "action": act})
     if not actions:
-        raise ValueError("dodaj co najmniej jedna akcje")
+        raise ValueError("dodaj co najmniej jedną akcję")
     mods = load_modules()
     by_id = {m.get("id"): m for m in mods}
     src = by_id.get(trigger.get("module_id")) if ttype == "state" else None
     if ttype == "state" and not src:
-        raise ValueError("nie ma modulu zrodlowego")
+        raise ValueError("nie ma modułu źródłowego")
     for a in actions:
         tm = by_id.get(a["module_id"])
         if not tm:
-            raise ValueError("nie ma modulu docelowego")
+            raise ValueError("nie ma modułu docelowego")
         if tm.get("type") != "tuya":
-            raise ValueError("akcja moze sterowac tylko modulem Tuya")
+            raise ValueError("akcja może sterować tylko modułem Tuya")
     aid = str(raw.get("id") or "").strip() or ("act-" + uuid.uuid4().hex[:10])
     if len(aid) > 64 or not re.match(r"^[0-9A-Za-z_.\-]+$", aid):
-        raise ValueError("nieprawidlowy identyfikator akcji")
+        raise ValueError("nieprawidłowy identyfikator akcji")
     delay_raw = raw.get("delay_seconds", 0)
     try:
         delay_seconds = int(round(float(delay_raw)))
     except Exception:
-        raise ValueError("opoznienie delay_seconds musi byc liczba sekund")
+        raise ValueError("opóźnienie delay_seconds musi być liczba sekund")
     if delay_seconds < 0 or delay_seconds > 86400:
-        raise ValueError("opoznienie musi byc w zakresie 0..86400 s")
+        raise ValueError("opóźnienie musi być w zakresie 0..86400 s")
     return {
         "id": aid, "name": name, "enabled": _bool_flag(raw.get("enabled"), True),
         "trigger": trigger, "actions": actions, "delay_seconds": delay_seconds,
@@ -1952,7 +1952,7 @@ def _run_rule_actions(rule, modules, now):
     for a in rule.get("actions") or []:
         tm = by_id.get(a.get("module_id"))
         if not tm or tm.get("type") != "tuya" or not tm.get("enabled", True):
-            results.append({"ok": False, "error": "brak aktywnego modulu docelowego"})
+            results.append({"ok": False, "error": "brak aktywnego modułu docelowego"})
             continue
         did = (tm.get("config") or {}).get("device_id")
         dev = None
@@ -1961,7 +1961,7 @@ def _run_rule_actions(rule, modules, now):
                 dev = d
                 break
         if not dev:
-            results.append({"ok": False, "error": "brak urzadzenia"})
+            results.append({"ok": False, "error": "brak urządzenia"})
             continue
         try:
             action = a.get("action") or "toggle"
@@ -2138,10 +2138,10 @@ def save_screens(screens):
 
 def normalize_screen(raw):
     if not isinstance(raw, dict):
-        raise ValueError("ekran musi byc obiektem JSON")
+        raise ValueError("ekran musi być obiektem JSON")
     name = str(raw.get("name") or "").strip()
     if not name:
-        raise ValueError("podaj nazwe ekranu")
+        raise ValueError("podaj nazwę ekranu")
     if len(name) > 60:
         name = name[:60]
     mods = raw.get("modules")
@@ -2155,7 +2155,7 @@ def normalize_screen(raw):
             out_ids.append(s)
     sid = str(raw.get("id") or "").strip() or ("scr-" + uuid.uuid4().hex[:10])
     if len(sid) > 64 or not re.match(r"^[0-9A-Za-z_.\-]+$", sid):
-        raise ValueError("nieprawidlowy identyfikator ekranu")
+        raise ValueError("nieprawidłowy identyfikator ekranu")
     slug = "kontrola" if sid == "screen-control" else slugify_screen_name(name)
     return {"id": sid, "name": name, "slug": slug, "modules": out_ids}
 
@@ -2163,7 +2163,7 @@ def normalize_screen(raw):
 def save_module_from_post(data):
     typ = str(data.get("type") or "").strip().lower()
     if typ not in MODULE_TYPES:
-        raise ValueError("typ modulu musi byc tuya, devmon, ipmon, clock lub heating")
+        raise ValueError("typ modułu musi być tuya, devmon, ipmon, clock lub heating")
     cfg = data.get("config") if isinstance(data.get("config"), dict) else {}
     if not cfg:
         for k in ("device_id", "monitor_id", "name", "ip", "key", "local_key", "id", "gwId", "version", "dp",
@@ -2196,7 +2196,7 @@ def save_module_from_post(data):
     elif typ == "devmon":
         did = str(cfg.get("device_id") or "").strip()
         if not did:
-            raise ValueError("wybierz urzadzenie Tuya do monitorowania")
+            raise ValueError("wybierz urządzenie Tuya do monitorowania")
         with DATA_LOCK:
             devices = load_devices()
             dev = None
@@ -2205,7 +2205,7 @@ def save_module_from_post(data):
                     dev = d
                     break
             if not dev:
-                raise ValueError("nie ma takiego urzadzenia Tuya")
+                raise ValueError("nie ma takiego urządzenia Tuya")
             if "monitor_ip" in cfg:
                 dev["monitor_ip"] = _bool_flag(cfg.get("monitor_ip"))
             if "monitor_data" in cfg:
@@ -2412,13 +2412,13 @@ class Handler(BaseHTTPRequestHandler):
             settings = load_settings()
             mime = settings.get("background") or ""
             if mime not in BG_MIMES or not os.path.exists(BACKGROUND_FILE):
-                self._json(404, {"ok": False, "error": "brak tla"})
+                self._json(404, {"ok": False, "error": "brak tła"})
                 return
             try:
                 with open(BACKGROUND_FILE, "rb") as f:
                     body = f.read()
             except Exception:
-                self._json(404, {"ok": False, "error": "brak tla"})
+                self._json(404, {"ok": False, "error": "brak tła"})
                 return
             self.send_response(200)
             self.send_header("Content-Type", mime)
@@ -2483,7 +2483,7 @@ class Handler(BaseHTTPRequestHandler):
                 with DATA_LOCK:
                     known = any(d["id"] == dev_id for d in load_devices())
                 if not known:
-                    self._json(404, {"ok": False, "error": "nie ma takiego urzadzenia"})
+                    self._json(404, {"ok": False, "error": "nie ma takiego urządzenia"})
                     return
                 self._json(200, history_payload(dev_id, query.get("hours", "24")))
                 return
@@ -2493,7 +2493,7 @@ class Handler(BaseHTTPRequestHandler):
                     if d["id"] == dev_id:
                         self._json(200, {"ok": True, "device": d})
                         return
-            self._json(404, {"ok": False, "error": "nie ma takiego urzadzenia"})
+            self._json(404, {"ok": False, "error": "nie ma takiego urządzenia"})
             return
         if not path.startswith("/api/"):
             self._html(os.path.join(WEB_DIR, "index.html"))
@@ -2539,7 +2539,7 @@ class Handler(BaseHTTPRequestHandler):
                     if found_mod:
                         _write_modules_doc(doc)
                 if not found_mod:
-                    self._json(404, {"ok": False, "error": "nie ma takiego modulu"})
+                    self._json(404, {"ok": False, "error": "nie ma takiego modułu"})
                     return
                 if target_typ == "ipmon":
                     with DATA_LOCK:
@@ -2619,18 +2619,18 @@ class Handler(BaseHTTPRequestHandler):
                         self._json(400, {"ok": False, "error": "podaj sample_seconds (liczba sekund)"})
                         return
                     if v < 5 or v > 3600:
-                        self._json(400, {"ok": False, "error": "sample_seconds musi byc w zakresie 5..3600"})
+                        self._json(400, {"ok": False, "error": "sample_seconds musi być w zakresie 5..3600"})
                         return
                     cur["sample_seconds"] = v
                 if "theme" in data:
                     if data.get("theme") not in ("dark", "light", "cream"):
-                        self._json(400, {"ok": False, "error": "theme musi byc dark, light lub cream"})
+                        self._json(400, {"ok": False, "error": "theme musi być dark, light lub cream"})
                         return
                     cur["theme"] = data.get("theme")
                 if "accent" in data:
                     accent = data.get("accent")
                     if not isinstance(accent, str) or not re.match(r"^#[0-9a-fA-F]{6}$", accent):
-                        self._json(400, {"ok": False, "error": "accent musi byc kolorem #rrggbb"})
+                        self._json(400, {"ok": False, "error": "accent musi być kolorem #rrggbb"})
                         return
                     cur["accent"] = accent.lower()
                 if "panel_alpha" in data:
@@ -2640,18 +2640,18 @@ class Handler(BaseHTTPRequestHandler):
                         self._json(400, {"ok": False, "error": "podaj panel_alpha (0..100)"})
                         return
                     if pa < 0 or pa > 100:
-                        self._json(400, {"ok": False, "error": "panel_alpha musi byc w zakresie 0..100"})
+                        self._json(400, {"ok": False, "error": "panel_alpha musi być w zakresie 0..100"})
                         return
                     cur["panel_alpha"] = pa
                 if "clock_type" in data:
                     if data.get("clock_type") not in ("digital", "analog"):
-                        self._json(400, {"ok": False, "error": "clock_type musi byc digital lub analog"})
+                        self._json(400, {"ok": False, "error": "clock_type musi być digital lub analog"})
                         return
                     cur["clock_type"] = data.get("clock_type")
                 if "title" in data:
                     title = data.get("title")
                     if not isinstance(title, str) or not (1 <= len(title.strip()) <= 25):
-                        self._json(400, {"ok": False, "error": "title musi miec 1..25 znakow"})
+                        self._json(400, {"ok": False, "error": "title musi mieć 1..25 znaków"})
                         return
                     cur["title"] = title.strip()
                 save_settings(cur)
@@ -2664,7 +2664,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             m = re.match(r"^data:(image/(?:png|jpeg|webp|gif));base64,(.+)$", raw.strip(), re.S)
             if not m:
-                self._json(400, {"ok": False, "error": "obrazek musi byc PNG, JPEG, WebP lub GIF (data URL base64)"})
+                self._json(400, {"ok": False, "error": "obrazek musi być PNG, JPEG, WebP lub GIF (data URL base64)"})
                 return
             mime = m.group(1)
             try:
@@ -2673,7 +2673,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(400, {"ok": False, "error": "niepoprawne base64"})
                 return
             if len(blob) < 1 or len(blob) > 3 * 1024 * 1024:
-                self._json(400, {"ok": False, "error": "obrazek musi miec od 1 B do 3 MB"})
+                self._json(400, {"ok": False, "error": "obrazek musi mieć od 1 B do 3 MB"})
                 return
             if not os.path.isdir(DATA_DIR):
                 os.makedirs(DATA_DIR)
@@ -2786,7 +2786,7 @@ class Handler(BaseHTTPRequestHandler):
                                 dev = d
                                 break
                     if not dev:
-                        self._json(404, {"ok": False, "error": "nie ma takiego urzadzenia"})
+                        self._json(404, {"ok": False, "error": "nie ma takiego urządzenia"})
                         return
                     try:
                         value = action == "on"
@@ -2814,7 +2814,7 @@ class Handler(BaseHTTPRequestHandler):
                         if found_dev is not None:
                             save_devices(devs)
                     if found_dev is None:
-                        self._json(404, {"ok": False, "error": "nie ma takiego urzadzenia"})
+                        self._json(404, {"ok": False, "error": "nie ma takiego urządzenia"})
                         return
                     self._json(200, {"ok": True})
                     return
@@ -2831,7 +2831,7 @@ class Handler(BaseHTTPRequestHandler):
                         if found_dev is not None:
                             save_devices(devs)
                     if found_dev is None:
-                        self._json(404, {"ok": False, "error": "nie ma takiego urzadzenia"})
+                        self._json(404, {"ok": False, "error": "nie ma takiego urządzenia"})
                         return
                     self._json(200, {"ok": True, "monitor_enabled": enabled})
                     return
@@ -2843,7 +2843,7 @@ class Handler(BaseHTTPRequestHandler):
                                 dev = d
                                 break
                     if not dev:
-                        self._json(404, {"ok": False, "error": "nie ma takiego urzadzenia"})
+                        self._json(404, {"ok": False, "error": "nie ma takiego urządzenia"})
                         return
                     raw_wh = None
                     try:
@@ -2879,7 +2879,7 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/api/modules/"):
             mid = unquote(path[len("/api/modules/"):])
             if not delete_module(mid):
-                self._json(404, {"ok": False, "error": "nie ma takiego modulu"})
+                self._json(404, {"ok": False, "error": "nie ma takiego modułu"})
                 return
             self._json(200, {"ok": True, "removed": mid})
             return
@@ -2897,7 +2897,7 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/api/screens/"):
             sid = unquote(path[len("/api/screens/"):])
             if sid == "screen-control":
-                self._json(400, {"ok": False, "error": "nie mozna usunac ekranu Kontroli"})
+                self._json(400, {"ok": False, "error": "nie można usunąć ekranu Kontroli"})
                 return
             load_screens()
             with MODULE_LOCK:
@@ -2926,7 +2926,7 @@ class Handler(BaseHTTPRequestHandler):
                 devices = load_devices()
                 new_devices = [d for d in devices if d["id"] != dev_id]
                 if len(new_devices) == len(devices):
-                    self._json(404, {"ok": False, "error": "nie ma takiego urzadzenia"})
+                    self._json(404, {"ok": False, "error": "nie ma takiego urządzenia"})
                     return
                 save_devices(new_devices)
             self._json(200, {"ok": True, "removed": dev_id})

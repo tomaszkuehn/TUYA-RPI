@@ -572,14 +572,14 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
 <main>
   <section id="viewDevices" hidden>
     <div class="toolbar">
-      <button id="btnRefresh" class="act primary" type="button">Odswiez stan</button>
+      <button id="btnRefresh" class="act primary" type="button">Odśwież stan</button>
       <span id="controlInfo" class="muted"></span>
     </div>
     <div id="controlScreen" class="grid"></div>
     <div id="legacyDashboard" hidden>
     <div class="toolbar">
       <button id="btnLayoutMode" class="act" type="button">Widok listy</button>
-      <button id="btnLayoutReset" class="act" type="button">Reset ukladu</button>
+      <button id="btnLayoutReset" class="act" type="button">Reset układu</button>
     </div>
     <div id="dashboard" class="dash-free">
     <div id="heatingCard" class="card heating-card">
@@ -641,9 +641,9 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
   <section id="viewScreens" hidden>
     <div class="toolbar">
       <span id="screenName" class="screen-title"></span>
-      <button id="btnScreenRefresh" class="act primary" type="button">Odswiez</button>
+      <button id="btnScreenRefresh" class="act primary" type="button">Odśwież</button>
       <button id="btnScreenLayoutMode" class="act" type="button">Widok listy</button>
-      <button id="btnScreenLayoutReset" class="act" type="button">Reset ukladu</button>
+      <button id="btnScreenLayoutReset" class="act" type="button">Reset układu</button>
       <span id="screenInfo" class="muted"></span>
     </div>
     <div id="screenDash" class="grid"></div>
@@ -662,36 +662,36 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
 
   <section id="viewAdmin" hidden>
     <div class="subtabs">
-      <button id="adminTabModules" class="subtab" type="button">Moduly</button>
+      <button id="adminTabModules" class="subtab" type="button">Moduły</button>
       <button id="adminTabActions" class="subtab" type="button">Akcje</button>
       <button id="adminTabScreens" class="subtab" type="button">Ekrany</button>
-      <button id="adminTabDevices" class="subtab active" type="button">Urzadzenia</button>
+      <button id="adminTabDevices" class="subtab active" type="button">Urządzenia</button>
       <button id="adminTabOptions" class="subtab" type="button">Opcje</button>
-      <button id="adminTabAppearance" class="subtab" type="button">Wyglad</button>
+      <button id="adminTabAppearance" class="subtab" type="button">Wygląd</button>
     </div>
     <div id="adminPanelModules" hidden>
       <div class="card">
-        <h2>Dodaj / edytuj modul</h2>
-        <p class="muted">Modul to funkcja systemu: urzadzenie Tuya (sterowanie i odczyt parametrow), monitoring IP, monitoring urzadzenia Tuya, zegar lub ogrzewanie.</p>
+        <h2>Dodaj / edytuj moduł</h2>
+        <p class="muted">Moduł to funkcja systemu: urządzenie Tuya (sterowanie i odczyt parametrów), monitoring IP, monitoring urządzenia Tuya, zegar lub ogrzewanie.</p>
         <div class="formgrid">
-          <label class="field">Typ modulu
+          <label class="field">Typ modułu
             <select id="modType">
-              <option value="tuya">Urzadzenie Tuya (sterowanie + pomiary)</option>
+              <option value="tuya">Urządzenie Tuya (sterowanie + pomiary)</option>
               <option value="ipmon">Monitoring IP / host (ping / TCP)</option>
-              <option value="devmon">Monitoring urzadzenia Tuya</option>
+              <option value="devmon">Monitoring urządzenia Tuya</option>
               <option value="clock">Zegar</option>
               <option value="heating">Ogrzewanie</option>
               <option value="monstatus">Status monitoringu (zielony/czerwony)</option>
             </select>
           </label>
-          <label class="field">Nazwa modulu
+          <label class="field">Nazwa modułu
             <input id="modName" type="text" maxlength="60" autocomplete="off" placeholder="np. Lampa sufitowa">
           </label>
         </div>
         <div id="modTuyaFields" class="formgrid" style="margin-top:12px">
           <label id="modTuyaUnlockWrap" class="field" style="grid-column:1/-1;flex-direction:row;align-items:center;gap:8px" hidden>
             <input id="modDevUnlock" type="checkbox" autocomplete="off">
-            <span>Edytuj wszystkie pola (zmiana Device ID, IP, Local key, wersji protokolu lub DP moze utracic polaczenie z modulem)</span>
+            <span>Edytuj wszystkie pola (zmiana Device ID, IP, Local key, wersji protokołu lub DP może utracić połączenie z modułem)</span>
           </label>
           <label class="field">Device ID
             <input id="modDevId" type="text" autocomplete="off" placeholder="np. eb1234567890abcdef">
@@ -700,16 +700,16 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
             <input id="modDevIp" type="text" autocomplete="off" placeholder="192.168.1.50">
           </label>
           <label class="field">Local key
-            <input id="modDevKey" type="text" autocomplete="off" placeholder="16 znakow z tinytuya wizard">
+            <input id="modDevKey" type="text" autocomplete="off" placeholder="16 znaków z tinytuya wizard">
           </label>
-          <label class="field">Wersja protokolu
+          <label class="field">Wersja protokołu
             <select id="modDevVersion">
               <option value="3.3">3.3</option>
               <option value="3.4">3.4</option>
               <option value="3.5">3.5</option>
             </select>
           </label>
-          <label class="field">DP przekaznika
+          <label class="field">DP przekaźnika
             <input id="modDevDp" type="text" value="1" autocomplete="off">
           </label>
         </div>
@@ -717,7 +717,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
           <label class="field">Adres IP / host
             <input id="modIp" type="text" maxlength="253" autocomplete="off" placeholder="np. 10.168.34.1">
           </label>
-          <label class="field">Sposob monitorowania
+          <label class="field">Sposób monitorowania
             <select id="modMethod">
               <option value="ping">Ping (ICMP)</option>
               <option value="tcp">TCP port</option>
@@ -728,25 +728,25 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
           </label>
         </div>
         <div id="modDevMonFields" class="formgrid" style="margin-top:12px" hidden>
-          <label class="field">Urzadzenie Tuya
+          <label class="field">Urządzenie Tuya
             <select id="modDevMonSelect"></select>
           </label>
           <label class="field" style="flex-direction:row;align-items:center;gap:8px"><input id="modMonIp" type="checkbox" checked> Monitoruj IP (ping)</label>
           <label class="field" style="flex-direction:row;align-items:center;gap:8px"><input id="modMonData" type="checkbox" checked> Monitoruj dane / pomiary</label>
-          <label class="field" style="flex-direction:row;align-items:center;gap:8px"><input id="modMonEnabled" type="checkbox" checked> Monitoring wlaczony</label>
+          <label class="field" style="flex-direction:row;align-items:center;gap:8px"><input id="modMonEnabled" type="checkbox" checked> Monitoring włączony</label>
         </div>
         <div class="toolbar" style="margin-top:14px;margin-bottom:0">
-          <button id="btnNewModule" class="act" type="button">Nowy modul</button>
-          <button id="btnSaveModule" class="act primary" type="button">Zapisz modul</button>
+          <button id="btnNewModule" class="act" type="button">Nowy moduł</button>
+          <button id="btnSaveModule" class="act primary" type="button">Zapisz moduł</button>
           <button id="btnCancelModule" class="act cancel" type="button" hidden>Anuluj</button>
           <span id="modInfo" class="msg"></span>
         </div>
       </div>
       <div class="card">
-        <h2>Skonfigurowane moduly</h2>
+        <h2>Skonfigurowane moduły</h2>
         <div class="tablewrap">
           <table>
-            <thead><tr><th>Nazwa</th><th>Typ</th><th>Identyfikator</th><th>Wlaczony</th><th></th></tr></thead>
+            <thead><tr><th>Nazwa</th><th>Typ</th><th>Identyfikator</th><th>Włączony</th><th></th></tr></thead>
             <tbody id="modulesTbl"></tbody>
           </table>
         </div>
@@ -756,21 +756,21 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     <div id="adminPanelActions" hidden>
       <div class="card">
         <h2>Dodaj / edytuj akcje</h2>
-        <p class="muted">Akcja wykonuje operacje na module Tuya, gdy spelniony zostanie warunek na stanie innego modulu albo nadejdzie wybrany czas.</p>
+        <p class="muted">Akcja wykonuje operacje na module Tuya, gdy spełniony zostanie warunek na stanie innego modułu albo nadejdzie wybrany czas.</p>
         <div class="formgrid">
           <label class="field">Nazwa akcji
-            <input id="actName" type="text" maxlength="80" autocomplete="off" placeholder="np. Wlacz lampe wieczorem">
+            <input id="actName" type="text" maxlength="80" autocomplete="off" placeholder="np. Włącz lampę wieczorem">
           </label>
           <label class="field">Wyzwalacz
             <select id="actTriggerType">
-              <option value="state">Stan innego modulu</option>
+              <option value="state">Stan innego modułu</option>
               <option value="time">Czas / zegar</option>
             </select>
           </label>
-          <label class="field" style="flex-direction:row;align-items:center;gap:8px"><input id="actEnabled" type="checkbox" checked> Akcja wlaczona</label>
+          <label class="field" style="flex-direction:row;align-items:center;gap:8px"><input id="actEnabled" type="checkbox" checked> Akcja włączona</label>
         </div>
         <div id="actStateFields" class="formgrid" style="margin-top:12px">
-          <label class="field">Modul zrodlowy
+          <label class="field">Moduł źródłowy
             <select id="actSource"></select>
           </label>
           <label class="field">Pole stanu
@@ -788,7 +788,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
               <option value="falsy">jest falszywe</option>
             </select>
           </label>
-          <label class="field">Wartosc
+          <label class="field">Wartość
             <input id="actValue" type="text" autocomplete="off" placeholder="np. true / 100" list="actValueList">
             <datalist id="actValueList"></datalist>
             <select id="actValueSel" hidden></select>
@@ -812,17 +812,17 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
           </div>
         </div>
         <div class="formgrid" style="margin-top:12px">
-          <label class="field">Modul docelowy (Tuya)
+          <label class="field">Moduł docelowy (Tuya)
             <select id="actTarget"></select>
           </label>
           <label class="field">Operacja
             <select id="actAction">
-              <option value="on">Wlacz</option>
-              <option value="off">Wylacz</option>
-              <option value="toggle">Przelacz</option>
+              <option value="on">Włącz</option>
+              <option value="off">Wyłącz</option>
+              <option value="toggle">Przełącz</option>
             </select>
           </label>
-          <label class="field">Opoznienie czasowe (sekundy, 0 = od razu)
+          <label class="field">Opóźnienie czasowe (sekundy, 0 = od razu)
             <input id="actDelay" type="number" min="0" max="86400" step="1" value="0" autocomplete="off">
           </label>
         </div>
@@ -846,13 +846,13 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     <div id="adminPanelScreens" hidden>
       <div class="card">
         <h2>Dodaj / edytuj ekran</h2>
-        <p class="muted">Ekran sklada sie z wybranych, skonfigurowanych modulow. Ekran „Kontrola" (id <span class="mono">screen-control</span>) jest wyswietlany w zakladce Kontrola.</p>
+        <p class="muted">Ekran składa się z wybranych, skonfigurowanych modułów. Ekran „Kontrola" (id <span class="mono">screen-control</span>) jest wyświetlany w zakładce Kontrola.</p>
         <div class="formgrid">
           <label class="field">Nazwa ekranu
             <input id="scrName" type="text" maxlength="60" autocomplete="off" placeholder="np. Salon">
           </label>
         </div>
-        <div class="field" style="margin-top:12px">Moduly na ekranie
+        <div class="field" style="margin-top:12px">Moduły na ekranie
           <div id="scrModulesBox" class="modchecklist"></div>
         </div>
         <div class="toolbar" style="margin-top:14px;margin-bottom:0">
@@ -865,7 +865,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
         <h2>Zdefiniowane ekrany</h2>
         <div class="tablewrap">
           <table>
-            <thead><tr><th>Nazwa</th><th>Moduly</th><th></th></tr></thead>
+            <thead><tr><th>Nazwa</th><th>Moduły</th><th></th></tr></thead>
             <tbody id="screensTbl"></tbody>
           </table>
         </div>
@@ -3496,7 +3496,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
   }
 
   function moduleTypeName(t) {
-    var map = { tuya: 'Urzadzenie Tuya', devmon: 'Monitoring Tuya', ipmon: 'Monitoring IP', clock: 'Zegar', heating: 'Ogrzewanie', monstatus: 'Status monitoringu' };
+    var map = { tuya: 'Urządzenie Tuya', devmon: 'Monitoring Tuya', ipmon: 'Monitoring IP', clock: 'Zegar', heating: 'Ogrzewanie', monstatus: 'Status monitoringu' };
     return map[t] || t;
   }
 
@@ -3523,7 +3523,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     config.forEach(function (d) {
       html += '<option value="' + esc(d.id) + '">' + esc(d.name || d.id) + ' (' + esc(d.ip || '-') + ')</option>';
     });
-    if (!html) html = '<option value="">(brak urzadzen Tuya)</option>';
+    if (!html) html = '<option value="">(brak urządzeń Tuya)</option>';
     sel.innerHTML = html;
     if (selected) sel.value = selected;
   }
@@ -3574,7 +3574,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     if ($('modMonData')) $('modMonData').checked = true;
     if ($('modMonEnabled')) $('modMonEnabled').checked = true;
     fillDevMonSelect('');
-    if ($('btnSaveModule')) $('btnSaveModule').textContent = 'Zapisz modul';
+    if ($('btnSaveModule')) $('btnSaveModule').textContent = 'Zapisz moduł';
     if ($('btnCancelModule')) $('btnCancelModule').hidden = true;
     syncModuleForm();
   }
@@ -3583,16 +3583,16 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     var tb = $('modulesTbl');
     if (!tb) return;
     if (!modulesList.length) {
-      tb.innerHTML = '<tr><td colspan="5" class="muted">Brak modulow.</td></tr>';
+      tb.innerHTML = '<tr><td colspan="5" class="muted">Brak modułów.</td></tr>';
       return;
     }
     var html = '';
     modulesList.forEach(function (m) {
       html += '<tr><td><b>' + esc(m.name) + '</b></td><td>' + esc(moduleTypeName(m.type)) + '</td>' +
         '<td class="mono">' + esc(m.id) + '</td>' +
-        '<td><label class="mon-switch" title="Wlacz/wylacz modul"><input type="checkbox" data-mod-en="' + esc(m.id) + '"' + (m.enabled !== false ? ' checked' : '') + '><span></span></label></td>' +
+        '<td><label class="mon-switch" title="Włącz/wyłącz moduł"><input type="checkbox" data-mod-en="' + esc(m.id) + '"' + (m.enabled !== false ? ' checked' : '') + '><span></span></label></td>' +
         '<td><button class="act" type="button" data-mod-edit="' + esc(m.id) + '">Edytuj</button> ' +
-        '<button class="act danger" type="button" data-mod-del="' + esc(m.id) + '">Usun</button></td></tr>';
+        '<button class="act danger" type="button" data-mod-del="' + esc(m.id) + '">Usuń</button></td></tr>';
     });
     tb.innerHTML = html;
     var ens = tb.querySelectorAll('input[data-mod-en]');
@@ -3614,7 +3614,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     for (var k = 0; k < dels.length; k++) {
       dels[k].addEventListener('click', function () {
         var id = this.getAttribute('data-mod-del');
-        if (!confirm('Usunac modul "' + moduleNameById(id) + '" z systemu? (konfiguracja urzadzenia pozostanie w Ustawieniach)')) return;
+        if (!confirm('Usunąć moduł "' + moduleNameById(id) + '" z systemu? (konfiguracja urządzenia pozostanie w Ustawieniach)')) return;
         api('/api/modules/' + encodeURIComponent(id), { method: 'DELETE' })
           .then(function () { return loadModulesAdmin(); })
           .then(function () { if (currentTab === 'screens') loadScreensView(); })
@@ -3663,7 +3663,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     syncModuleForm();
     $('btnSaveModule').textContent = 'Zapisz zmiany';
     $('btnCancelModule').hidden = false;
-    showMsg($('modInfo'), 'Edytujesz modul.', true);
+    showMsg($('modInfo'), 'Edytujesz moduł.', true);
   }
 
   function loadModulesAdmin() {
@@ -3723,7 +3723,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
       .then(function (j) {
         var wasEdit = !!editingModuleId;
         resetModuleForm();
-        showMsg($('modInfo'), (j.updated || wasEdit) ? 'Zaktualizowano modul.' : 'Dodano modul.', true);
+        showMsg($('modInfo'), (j.updated || wasEdit) ? 'Zaktualizowano moduł.' : 'Dodano moduł.', true);
         return loadModulesAdmin();
       })
       .then(function () { return loadConfig(); })
@@ -3741,7 +3741,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     monstatus: [['ok', 'ok'], ['problems', 'problems'], ['problem', 'problem']]
   };
   var FIELD_ENUMS = {
-    on: [['true', 'true (wlaczone)'], ['false', 'false (wylaczone)']],
+    on: [['true', 'true (włączone)'], ['false', 'false (wyłączone)']],
     online: [['true', 'true'], ['false', 'false']],
     ip_ok: [['true', 'true'], ['false', 'false']],
     sample_ok: [['true', 'true'], ['false', 'false']],
@@ -3779,7 +3779,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
       inp.hidden = true;
       sel.hidden = true;
       if (list) list.innerHTML = '';
-      if (hint) hint.textContent = 'Operator nie wymaga wartosci';
+      if (hint) hint.textContent = 'Operator nie wymaga wartości';
       return;
     }
     if (hint) hint.textContent = '';
@@ -3835,7 +3835,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     fields.forEach(function (f) {
       html += '<option value="' + esc(f[0]) + '">' + esc(f[1]) + '</option>';
     });
-    if (!html) html = '<option value="">(brak pol stanu)</option>';
+    if (!html) html = '<option value="">(brak pól stanu)</option>';
     fsel.innerHTML = html;
     if (cur) {
       var found = false;
@@ -3853,7 +3853,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
       modulesList.forEach(function (m) {
         html += '<option value="' + esc(m.id) + '">' + esc(m.name) + ' (' + esc(moduleTypeName(m.type)) + ')</option>';
       });
-      if (!html) html = '<option value="">(brak modulow)</option>';
+      if (!html) html = '<option value="">(brak modułów)</option>';
       src.innerHTML = html;
       if (prev) src.value = prev;
       fillActFields();
@@ -3866,7 +3866,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
         if (m.type !== 'tuya') return;
         htmlT += '<option value="' + esc(m.id) + '">' + esc(m.name) + '</option>';
       });
-      if (!htmlT) htmlT = '<option value="">(brak modulow Tuya)</option>';
+      if (!htmlT) htmlT = '<option value="">(brak modułów Tuya)</option>';
       tgt.innerHTML = htmlT;
       if (prevT) tgt.value = prevT;
     }
@@ -3887,7 +3887,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
   }
 
   function describeAction(a) {
-    var actNames = { on: 'wlacz', off: 'wylacz', toggle: 'przelacz' };
+    var actNames = { on: 'włącz', off: 'wyłącz', toggle: 'przełącz' };
     var parts = [];
     (a.actions || []).forEach(function (x) {
       parts.push(moduleNameById(x.module_id) + ': ' + (actNames[x.action] || x.action));
@@ -3907,9 +3907,9 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     var html = '';
     actionsList.forEach(function (a) {
       html += '<tr><td><b>' + esc(a.name) + '</b></td><td>' + esc(describeTrigger(a)) + '</td><td>' + esc(describeAction(a)) + '</td>' +
-        '<td>' + (a.enabled !== false ? '<span class="badge online">WLACZONA</span>' : '<span class="badge off">WYLACZONA</span>') + '</td>' +
+        '<td>' + (a.enabled !== false ? '<span class="badge online">WŁĄCZONA</span>' : '<span class="badge off">WYŁĄCZONA</span>') + '</td>' +
         '<td><button class="act" type="button" data-act-edit="' + esc(a.id) + '">Edytuj</button> ' +
-        '<button class="act danger" type="button" data-act-del="' + esc(a.id) + '">Usun</button></td></tr>';
+        '<button class="act danger" type="button" data-act-del="' + esc(a.id) + '">Usuń</button></td></tr>';
     });
     tb.innerHTML = html;
     var eb = tb.querySelectorAll('button[data-act-edit]');
@@ -3918,7 +3918,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     for (var j = 0; j < db.length; j++) {
       db[j].addEventListener('click', function () {
         var id = this.getAttribute('data-act-del');
-        if (!confirm('Usunac akcje?')) return;
+        if (!confirm('Usunąć akcje?')) return;
         api('/api/actions/' + encodeURIComponent(id), { method: 'DELETE' })
           .then(function () { return loadActionsAdmin(); })
           .catch(function (e) { showMsg($('actInfo'), e.message, false); });
@@ -4031,7 +4031,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     if (!box) return;
     selected = selected || [];
     if (!modulesList.length) {
-      box.innerHTML = '<span class="muted">Brak modulow - dodaj modul w zakladce Moduly.</span>';
+      box.innerHTML = '<span class="muted">Brak modułów - dodaj moduł w zakładce Moduły.</span>';
       return;
     }
     var html = '';
@@ -4055,7 +4055,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
       (s.modules || []).forEach(function (id) { names.push(moduleNameById(id)); });
       html += '<tr><td><b>' + esc(s.name) + '</b>' + (s.id === 'screen-control' ? ' <span class="badge online">KONTROLA</span>' : '') + '</td><td>' + esc(names.join(', ') || '-') + '</td>' +
         '<td><button class="act" type="button" data-scr-edit="' + esc(s.id) + '">Edytuj</button> ' +
-        (s.id === 'screen-control' ? '' : '<button class="act danger" type="button" data-scr-del="' + esc(s.id) + '">Usun</button>') + '</td></tr>';
+        (s.id === 'screen-control' ? '' : '<button class="act danger" type="button" data-scr-del="' + esc(s.id) + '">Usuń</button>') + '</td></tr>';
     });
     tb.innerHTML = html;
     var eb = tb.querySelectorAll('button[data-scr-edit]');
@@ -4064,7 +4064,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     for (var j = 0; j < db.length; j++) {
       db[j].addEventListener('click', function () {
         var id = this.getAttribute('data-scr-del');
-        if (!confirm('Usunac ekran?')) return;
+        if (!confirm('Usunąć ekran?')) return;
         api('/api/screens/' + encodeURIComponent(id), { method: 'DELETE' })
           .then(function () { if (currentScreenId === id) currentScreenId = ''; return loadScreensAdmin(); })
           .then(function () { if (currentTab === 'screens') loadScreensView(); })
@@ -4193,7 +4193,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
       markMenuScreens();
       return refreshScreenView();
     }).catch(function (e) {
-      if ($('screenInfo')) $('screenInfo').textContent = 'Blad: ' + e.message;
+      if ($('screenInfo')) $('screenInfo').textContent = 'Błąd: ' + e.message;
     });
   }
 
@@ -4213,7 +4213,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
         $('screenInfo').textContent = 'Aktualizacja: ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds());
       }
     }).catch(function (e) {
-      if ($('screenInfo')) $('screenInfo').textContent = 'Blad: ' + e.message;
+      if ($('screenInfo')) $('screenInfo').textContent = 'Błąd: ' + e.message;
     }).then(function () { screenRefreshing = false; });
   }
 
@@ -4443,10 +4443,10 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
 
   function ipStateText(s) {
     if (s === 'ok') return 'OK';
-    if (s === 'retry') return 'Ponowna proba';
-    if (s === 'fail') return 'Niedostepne';
+    if (s === 'retry') return 'Ponowna próba';
+    if (s === 'fail') return 'Niedostępne';
     if (s === 'pending') return 'Sprawdzam';
-    if (s === 'disabled') return 'Wylaczone';
+    if (s === 'disabled') return 'Wyłączone';
     return '-';
   }
 
@@ -4455,7 +4455,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     if (!scr) { box.innerHTML = '<div class="empty">Wybierz ekran.</div>'; return; }
     var ids = scr.modules || [];
     if (!ids.length) {
-      box.innerHTML = '<div class="empty">Ten ekran nie ma zadnych modulow. Dodaj je w Ustawienia -> Ekrany.</div>';
+      box.innerHTML = '<div class="empty">Ten ekran nie ma żadnych modułów. Dodaj je w Ustawienia -> Ekrany.</div>';
       return;
     }
     var html = '';
@@ -4468,68 +4468,68 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
         var online = !!st.online;
         var on = !!st.on;
         var badge = online ? '<span class="badge online">ONLINE</span>' : '<span class="badge err">OFFLINE</span>';
-        if (disabledMod) badge = '<span class="badge off">WYLACZONY</span>';
+        if (disabledMod) badge = '<span class="badge off">WYŁĄCZONY</span>';
         var btnCls = 'power' + (online ? (on ? ' on' : ' off') : ' offline');
-        var btnTxt = !online ? 'BRAK POLACZENIA' : (on ? 'WLACZONE' : 'WYLACZONE');
+        var btnTxt = !online ? 'BRAK POŁĄCZENIA' : (on ? 'WŁĄCZONE' : 'WYŁĄCZONE');
         html += '<div class="card device mod-screen-card" data-screen-mod="' + esc(m.id) + '">' +
-          '<div class="row"><div class="name">' + esc(m.name) + '</div><span class="tile-tools">' + badge + '<span class="tile-grip" title="Przeciagnij modul">&#8942;&#8942;</span></span></div>' +
+          '<div class="row"><div class="name">' + esc(m.name) + '</div><span class="tile-tools">' + badge + '<span class="tile-grip" title="Przeciągnij moduł">&#8942;&#8942;</span></span></div>' +
           '<div class="ctlbar">' +
-            '<span class="sumlink" role="button" tabindex="0" data-dev-details="' + esc(m.id) + '">Szczegoly &rsaquo;</span>' +
+            '<span class="sumlink" role="button" tabindex="0" data-dev-details="' + esc(m.id) + '">Szczegóły &rsaquo;</span>' +
             '<button class="' + btnCls + '" type="button" data-screen-toggle="' + esc(m.id) + '"' + ((online && !disabledMod) ? '' : ' disabled') + '>' +
             '<span class="dot"></span><span class="ptxt">' + esc(btnTxt) + '</span></button>' +
           '</div>' +
           (st.error ? '<div class="errmsg">' + esc(st.error) + '</div>' : '') +
           '<div class="tiles">' +
             '<div class="tile"><div class="lbl">Moc</div><div class="val">' + esc(fmt(st.power_w, 'W', 1)) + '</div></div>' +
-            '<div class="tile"><div class="lbl">Napiecie</div><div class="val">' + esc(fmt(st.voltage_v, 'V', 1)) + '</div></div>' +
-            '<div class="tile"><div class="lbl">Prad</div><div class="val">' + esc(fmt(st.current_a, 'A', 3)) + '</div></div>' +
+            '<div class="tile"><div class="lbl">Napięcie</div><div class="val">' + esc(fmt(st.voltage_v, 'V', 1)) + '</div></div>' +
+            '<div class="tile"><div class="lbl">Prąd</div><div class="val">' + esc(fmt(st.current_a, 'A', 3)) + '</div></div>' +
             '<div class="tile"><div class="lbl">Energia</div><div class="val">' + esc(fmt(st.energy_kwh, 'kWh', 3)) + '</div></div>' +
-          '</div><span class="tile-resize" title="Zmien rozmiar"></span></div>';
+          '</div><span class="tile-resize" title="Zmień rozmiar"></span></div>';
       } else if (m.type === 'devmon' || m.type === 'ipmon') {
         var enabled = !disabledMod && st.enabled !== false;
         var ipState = st.ip_state || 'pending';
         var bad = !!st.problem;
-        var badgeTxt = !enabled ? 'WYLACZONY' : ipStateText(ipState);
+        var badgeTxt = !enabled ? 'WYŁĄCZONY' : ipStateText(ipState);
         var badgeCls = !enabled ? 'off' : (bad ? 'err' : (ipState === 'ok' ? 'online' : ''));
-        var monMeta = m.type === 'ipmon' ? ((st.ip || '') + ' - ' + (st.method === 'tcp' ? 'TCP' : 'ping')) : 'Monitoring urzadzenia Tuya';
+        var monMeta = m.type === 'ipmon' ? ((st.ip || '') + ' - ' + (st.method === 'tcp' ? 'TCP' : 'ping')) : 'Monitoring urządzenia Tuya';
         var monMetaFull = monMeta + (st.ip_error ? ' | ' + st.ip_error : '');
         html += '<div class="card mod-screen-card" data-screen-mod="' + esc(m.id) + '">' +
-          '<div class="row"><div class="name">' + esc(m.name) + '</div><span class="tile-tools"><span class="badge ' + badgeCls + '">' + esc(badgeTxt) + '</span><span class="tile-grip" title="Przeciagnij modul">&#8942;&#8942;</span></span></div>' +
+          '<div class="row"><div class="name">' + esc(m.name) + '</div><span class="tile-tools"><span class="badge ' + badgeCls + '">' + esc(badgeTxt) + '</span><span class="tile-grip" title="Przeciągnij moduł">&#8942;&#8942;</span></span></div>' +
           '<div class="tiles">' +
             '<div class="tile"><div class="lbl">IP</div><div class="val">' + esc(ipStateText(ipState)) + '</div></div>' +
             '<div class="tile"><div class="lbl">Czas</div><div class="val">' + esc(fmt(st.ip_ms, 'ms', 0)) + '</div></div>' +
             (m.type === 'devmon' ? '<div class="tile"><div class="lbl">Dane</div><div class="val">' + (st.sample_ok === true ? 'OK' : (st.sample_ok === false ? 'BRAK' : '-')) + '</div></div>' : '') +
             (m.type === 'devmon' ? '<div class="tile"><div class="lbl">Online</div><div class="val">' + (st.online === true ? 'TAK' : (st.online === false ? 'NIE' : '-')) + '</div></div>' : '') +
           '</div>' +
-          '<div class="ctlbar"><span class="mod-meta-inline" title="' + esc(monMetaFull) + '">' + esc(monMetaFull) + '</span><span class="sumlink" role="button" tabindex="0" data-mon-details="' + esc(m.id) + '">Szczegoly &rsaquo;</span></div>' +
-          '<span class="tile-resize" title="Zmien rozmiar"></span></div>';
+          '<div class="ctlbar"><span class="mod-meta-inline" title="' + esc(monMetaFull) + '">' + esc(monMetaFull) + '</span><span class="sumlink" role="button" tabindex="0" data-mon-details="' + esc(m.id) + '">Szczegóły &rsaquo;</span></div>' +
+          '<span class="tile-resize" title="Zmień rozmiar"></span></div>';
       } else if (m.type === 'clock') {
         html += '<div class="card mod-screen-card" data-screen-mod="' + esc(m.id) + '">' +
-          '<div class="row"><div class="name">' + esc(m.name) + '</div><span class="tile-tools"><span class="badge ' + (disabledMod ? 'off' : 'online') + '">' + (disabledMod ? 'WYLACZONY' : 'OK') + '</span><span class="tile-grip" title="Przeciagnij modul">&#8942;&#8942;</span></span></div>' +
-          '<div class="clock-body"><canvas class="clock-analog scr-clock-analog" hidden></canvas><div class="scr-clock-time">--:--</div><div class="scr-clock-date">-</div><div class="scr-clock-day">-</div></div><span class="tile-resize" title="Zmien rozmiar"></span></div>';
+          '<div class="row"><div class="name">' + esc(m.name) + '</div><span class="tile-tools"><span class="badge ' + (disabledMod ? 'off' : 'online') + '">' + (disabledMod ? 'WYŁĄCZONY' : 'OK') + '</span><span class="tile-grip" title="Przeciągnij moduł">&#8942;&#8942;</span></span></div>' +
+          '<div class="clock-body"><canvas class="clock-analog scr-clock-analog" hidden></canvas><div class="scr-clock-time">--:--</div><div class="scr-clock-date">-</div><div class="scr-clock-day">-</div></div><span class="tile-resize" title="Zmień rozmiar"></span></div>';
       } else if (m.type === 'heating') {
         var hOk = !!st.online && !disabledMod;
         html += '<div class="card mod-screen-card" data-screen-mod="' + esc(m.id) + '">' +
-          '<div class="row"><div class="name">' + esc(m.name) + '</div><span class="tile-tools"><span class="badge ' + (hOk ? 'online' : (disabledMod ? 'off' : 'err')) + '">' + (disabledMod ? 'WYLACZONY' : (hOk ? 'ONLINE' : 'OFFLINE')) + '</span><span class="tile-grip" title="Przeciagnij modul">&#8942;&#8942;</span></span></div>' +
+          '<div class="row"><div class="name">' + esc(m.name) + '</div><span class="tile-tools"><span class="badge ' + (hOk ? 'online' : (disabledMod ? 'off' : 'err')) + '">' + (disabledMod ? 'WYŁĄCZONY' : (hOk ? 'ONLINE' : 'OFFLINE')) + '</span><span class="tile-grip" title="Przeciągnij moduł">&#8942;&#8942;</span></span></div>' +
           '<div class="tiles">' +
             '<div class="tile"><div class="lbl">Temperatura</div><div class="val">' + esc(fmt(st.temp_c, 'C', 1)) + '</div></div>' +
-            '<div class="tile"><div class="lbl">Grzanie</div><div class="val">' + (st.heating ? 'WLACZONE' : 'WYLACZONE') + '</div></div>' +
-            '<div class="tile"><div class="lbl">Zalaczenie</div><div class="val">' + esc(fmt(st.heat_on_c, 'C', 1)) + '</div></div>' +
-            '<div class="tile"><div class="lbl">Wylaczenie</div><div class="val">' + esc(fmt(st.heat_off_c, 'C', 1)) + '</div></div>' +
+            '<div class="tile"><div class="lbl">Grzanie</div><div class="val">' + (st.heating ? 'WŁĄCZONE' : 'WYŁĄCZONE') + '</div></div>' +
+            '<div class="tile"><div class="lbl">Załączenie</div><div class="val">' + esc(fmt(st.heat_on_c, 'C', 1)) + '</div></div>' +
+            '<div class="tile"><div class="lbl">Wyłączenie</div><div class="val">' + esc(fmt(st.heat_off_c, 'C', 1)) + '</div></div>' +
           '</div>' +
-          '<div class="ctlbar"><span class="sumlink" role="button" tabindex="0" data-heat-details="1">Szczegoly &rsaquo;</span>' +
+          '<div class="ctlbar"><span class="sumlink" role="button" tabindex="0" data-heat-details="1">Szczegóły &rsaquo;</span>' +
           '<button class="act" type="button" data-heat-panel="1">Panel ogrzewania &rsaquo;</button></div>' +
-          '<span class="tile-resize" title="Zmien rozmiar"></span></div>';
+          '<span class="tile-resize" title="Zmień rozmiar"></span></div>';
       } else if (m.type === 'monstatus') {
         var mOk = st.ok !== false && !st.problem && !disabledMod;
         html += '<div class="card monitor-card mod-screen-card" data-screen-mod="' + esc(m.id) + '">' +
-          '<div class="row"><div class="name">' + esc(m.name) + '</div><span class="tile-tools"><span class="badge ' + (disabledMod ? 'off' : (mOk ? 'online' : 'err')) + '">' + (disabledMod ? 'WYLACZONY' : (mOk ? 'OK' : 'AWARIA')) + '</span><span class="tile-grip" title="Przeciagnij modul">&#8942;&#8942;</span></span></div>' +
-          '<div class="mon-indicator-wrap"><span class="mon-indicator' + (mOk ? '' : ' bad') + '"></span><span class="mon-label' + (mOk ? '' : ' bad') + '">' + esc(st.label || (mOk ? 'Bez zaklocen' : 'Uwaga problem')) + '</span></div>' +
+          '<div class="row"><div class="name">' + esc(m.name) + '</div><span class="tile-tools"><span class="badge ' + (disabledMod ? 'off' : (mOk ? 'online' : 'err')) + '">' + (disabledMod ? 'WYŁĄCZONY' : (mOk ? 'OK' : 'AWARIA')) + '</span><span class="tile-grip" title="Przeciągnij moduł">&#8942;&#8942;</span></span></div>' +
+          '<div class="mon-indicator-wrap"><span class="mon-indicator' + (mOk ? '' : ' bad') + '"></span><span class="mon-label' + (mOk ? '' : ' bad') + '">' + esc(st.label || (mOk ? 'Bez zakłóceń' : 'Uwaga problem')) + '</span></div>' +
           (st.problems ? '<div class="mod-meta">Problemy monitoringu: ' + esc(st.problems) + '</div>' : '') +
-          '<span class="tile-resize" title="Zmien rozmiar"></span></div>';
+          '<span class="tile-resize" title="Zmień rozmiar"></span></div>';
       }
     });
-    if (!html) html = '<div class="empty">Wybrane moduly nie istnieja. Odswiez ekran w Ustawieniach.</div>';
+    if (!html) html = '<div class="empty">Wybrane moduły nie istnieją. Odśwież ekran w Ustawieniach.</div>';
     box.innerHTML = html;
     var btns = box.querySelectorAll('button[data-screen-toggle]');
     for (var b = 0; b < btns.length; b++) {
@@ -4613,7 +4613,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     ov.className = 'modal-overlay';
     var hoursState = 24;
     ov.innerHTML = '<div class="modal-box">' +
-      '<div class="modal-head"><h2>' + esc(m.name) + ' - szczegoly</h2><button class="modal-close" id="detailModalClose" type="button">&times;</button></div>' +
+      '<div class="modal-head"><h2>' + esc(m.name) + ' - szczegóły</h2><button class="modal-close" id="detailModalClose" type="button">&times;</button></div>' +
       '<div class="muted">' + esc(dev.name || m.name) + (dev.ip ? ' &middot; ' + esc(dev.ip) : '') + '</div>' +
       '<div class="chartctl">' +
         '<span class="muted">Zakres:</span>' +
@@ -4624,10 +4624,10 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
         '<span class="chartinfo muted"></span>' +
       '</div>' +
       '<div class="chartwrap"><div class="chartlbl">Moc (W)</div><canvas class="chart" data-dmetric="power"></canvas></div>' +
-      '<div class="chartwrap"><div class="chartlbl">Napiecie (V) - wartosci usrednione</div><canvas class="chart" data-dmetric="voltage"></canvas></div>' +
-      '<div class="chartwrap"><div class="chartlbl">Prad (A)</div><canvas class="chart" data-dmetric="current"></canvas></div>' +
-      '<div class="chartwrap"><div class="chartlbl">Energia - zuzycie w wybranym zakresie (kWh) <span class="energyinfo muted"></span></div><canvas class="chart" data-dmetric="energy"></canvas></div>' +
-      '<div class="chartwrap"><div class="chartlbl">Wlaczony / wylaczony - ostatnie 24 h</div><canvas class="hourly" data-dmetric="hourly"></canvas></div>' +
+      '<div class="chartwrap"><div class="chartlbl">Napięcie (V) - wartości uśrednione</div><canvas class="chart" data-dmetric="voltage"></canvas></div>' +
+      '<div class="chartwrap"><div class="chartlbl">Prąd (A)</div><canvas class="chart" data-dmetric="current"></canvas></div>' +
+      '<div class="chartwrap"><div class="chartlbl">Energia - zużycie w wybranym zakresie (kWh) <span class="energyinfo muted"></span></div><canvas class="chart" data-dmetric="energy"></canvas></div>' +
+      '<div class="chartwrap"><div class="chartlbl">Włączony / wyłączony - ostatnie 24 h</div><canvas class="hourly" data-dmetric="hourly"></canvas></div>' +
       '</div>';
     document.body.appendChild(ov);
     $('detailModalClose').addEventListener('click', closeDetailModal);
@@ -4656,7 +4656,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
         drawEnergyBars(ov.querySelector('canvas[data-dmetric="energy"]'), er.buckets || hist.energy_hourly || [], hist.hourly_start, ov.querySelector('.energyinfo'), er.bucket_seconds || 3600);
       }).catch(function (e) {
         var info = ov.querySelector('.chartinfo');
-        if (info) info.textContent = 'Blad: ' + e.message;
+        if (info) info.textContent = 'Błąd: ' + e.message;
       });
     }
     for (var r = 0; r < ranges.length; r++) {
@@ -4678,12 +4678,12 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
       ov.id = 'detailModal';
       ov.className = 'modal-overlay';
       ov.innerHTML = '<div class="modal-box">' +
-        '<div class="modal-head"><h2>Ogrzewanie - szczegoly</h2><button class="modal-close" id="detailModalClose" type="button">&times;</button></div>' +
+        '<div class="modal-head"><h2>Ogrzewanie - szczegóły</h2><button class="modal-close" id="detailModalClose" type="button">&times;</button></div>' +
         '<div class="bigchart-stats">' +
           '<span>Temperatura: <b>' + esc(fmt(d.temp_c, 'C', 1)) + '</b></span>' +
-          '<span>Grzanie: <b>' + (d.heating ? 'WLACZONE' : 'WYLACZONE') + '</b></span>' +
-          '<span>Zalaczenie: <b>' + esc(fmt(d.heat_on_c, 'C', 1)) + '</b></span>' +
-          '<span>Wylaczenie: <b>' + esc(fmt(d.heat_off_c, 'C', 1)) + '</b></span>' +
+          '<span>Grzanie: <b>' + (d.heating ? 'WŁĄCZONE' : 'WYŁĄCZONE') + '</b></span>' +
+          '<span>Załączenie: <b>' + esc(fmt(d.heat_on_c, 'C', 1)) + '</b></span>' +
+          '<span>Wyłączenie: <b>' + esc(fmt(d.heat_off_c, 'C', 1)) + '</b></span>' +
           '<span>Korekta: <b>' + (d.online ? ((d.temp_shift_c >= 0 ? '+' : '') + Number(d.temp_shift_c).toFixed(2) + ' C') : '-') + '</b></span>' +
         '</div>' +
         '<div class="chartwrap"><div class="chartlbl">Temperatura (24 h) - <span id="dHeatTempInfo" class="muted"></span></div><canvas id="dHeatTemp" class="chart"></canvas></div>' +
@@ -4706,8 +4706,8 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
         if (v > 5 && v < 60) samples.push([tStart + i * 60, 0, v]);
       }
       var hlines = [];
-      if (typeof d.heat_on_c === 'number' && isFinite(d.heat_on_c)) hlines.push({ v: d.heat_on_c, color: '#22c55e', label: 'zalacz ' + d.heat_on_c.toFixed(1) + ' C' });
-      if (typeof d.heat_off_c === 'number' && isFinite(d.heat_off_c)) hlines.push({ v: d.heat_off_c, color: '#f87171', label: 'wylacz ' + d.heat_off_c.toFixed(1) + ' C' });
+      if (typeof d.heat_on_c === 'number' && isFinite(d.heat_on_c)) hlines.push({ v: d.heat_on_c, color: '#22c55e', label: 'załącz ' + d.heat_on_c.toFixed(1) + ' C' });
+      if (typeof d.heat_off_c === 'number' && isFinite(d.heat_off_c)) hlines.push({ v: d.heat_off_c, color: '#f87171', label: 'wyłącz ' + d.heat_off_c.toFixed(1) + ' C' });
       drawLine($('dHeatTemp'), samples, 2, '#f97316', 'C', 1, tStart, nowMin, { hlines: hlines });
       var ti = $('dHeatTempInfo');
       if (ti) {
@@ -4716,11 +4716,11 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
           var lastT = samples[samples.length - 1][2];
           ti.textContent = 'teraz ' + lastT.toFixed(1) + ' C' +
             (typeof d.heat_on_c === 'number' ? ' - zakres ' + d.heat_on_c.toFixed(2) + '-' + (typeof d.heat_off_c === 'number' ? d.heat_off_c.toFixed(2) : '-') + ' C' : '') +
-            (d.manual_stop ? ' - ZATRZYMANE' : '') + (d.manual_pause ? ' - PAUZA' : '') + (d.manual_run ? ' - RECZNY' : '');
+            (d.manual_stop ? ' - ZATRZYMANE' : '') + (d.manual_pause ? ' - PAUZA' : '') + (d.manual_run ? ' - RĘCZNY' : '');
         }
       }
       drawHeatBars($('dHeatBars'), d.heat_arr || [], $('dHeatBarsInfo'));
-    }).catch(function (e) { alert('Blad: ' + e.message); });
+    }).catch(function (e) { alert('Błąd: ' + e.message); });
   }
 
   function openModuleMonitorDetails(mid) {
@@ -4736,16 +4736,16 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
         var monId = String((m.config && m.config.monitor_id) || '');
         (j.manual || []).forEach(function (r) { if (String(r.id) === monId) rec = r; });
       }
-      if (!rec) { alert('Brak danych monitoringu dla tego modulu.'); return; }
+      if (!rec) { alert('Brak danych monitoringu dla tego modułu.'); return; }
       monitorAvailData[aid] = rec.avail || null;
       monitorLatData[aid] = rec.latency || null;
       var how = m.type === 'ipmon'
         ? (rec.method === 'tcp' ? ('TCP port ' + (rec.port || 80)) : 'Ping (ICMP)')
-        : ('Urzadzenie Tuya - monitorowanie IP' + (rec.monitor_data !== false ? ' + dane/pomiary' : ''));
+        : ('Urządzenie Tuya - monitorowanie IP' + (rec.monitor_data !== false ? ' + dane/pomiary' : ''));
       monitorRowInfo[aid] = { name: rec.name || m.name || mid, ip: rec.ip || '', method: how };
       closeDetailModal();
       openMonitorChart(aid);
-    }).catch(function (e) { alert('Blad: ' + e.message); });
+    }).catch(function (e) { alert('Błąd: ' + e.message); });
   }
 
   function renderScreenView() {
@@ -4773,7 +4773,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
         info.textContent = 'Aktualizacja: ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds());
       }
     }).catch(function (e) {
-      if (info) info.textContent = 'Blad: ' + e.message;
+      if (info) info.textContent = 'Błąd: ' + e.message;
     });
   }
 
@@ -4787,7 +4787,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
         if (currentTab === 'screens') return refreshScreenView();
       })
       .then(function () { return loadStatus(); })
-      .catch(function (e) { alert('Blad: ' + e.message); });
+      .catch(function (e) { alert('Błąd: ' + e.message); });
   }
 
   $('tabAdmin').addEventListener('click', function () { setTab('admin'); });
@@ -4805,7 +4805,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
   });
   $('btnNewModule').addEventListener('click', function () {
     resetModuleForm();
-    showMsg($('modInfo'), 'Nowy modul - wybierz typ.', true);
+    showMsg($('modInfo'), 'Nowy moduł - wybierz typ.', true);
     if ($('modType')) $('modType').focus();
   });
   $('btnSaveModule').addEventListener('click', saveModule);
