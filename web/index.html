@@ -526,6 +526,8 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
 .mod-screen-card .tile-tools { margin-left: auto; align-items: center; }
 .mod-screen-card .tiles { margin-top: 10px; }
 .mod-screen-card .mod-meta { color: var(--muted); font-size: 12px; margin-top: 4px; }
+.mod-screen-card .ctlbar .mod-meta-inline { color: var(--muted); font-size: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mod-screen-card .ctlbar .sumlink { flex: none; }
 .mod-screen-card .scr-clock-time { font-size: 34px; font-weight: 700; letter-spacing: 1px; }
 .mod-screen-card .scr-clock-date { color: var(--muted); font-size: 13px; margin-top: 4px; }
 .mod-screen-card .scr-clock-day { color: var(--muted); font-size: 13px; }
@@ -4489,17 +4491,17 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
         var bad = !!st.problem;
         var badgeTxt = !enabled ? 'WYLACZONY' : ipStateText(ipState);
         var badgeCls = !enabled ? 'off' : (bad ? 'err' : (ipState === 'ok' ? 'online' : ''));
+        var monMeta = m.type === 'ipmon' ? ((st.ip || '') + ' - ' + (st.method === 'tcp' ? 'TCP' : 'ping')) : 'Monitoring urzadzenia Tuya';
+        var monMetaFull = monMeta + (st.ip_error ? ' | ' + st.ip_error : '');
         html += '<div class="card mod-screen-card" data-screen-mod="' + esc(m.id) + '">' +
           '<div class="row"><div class="name">' + esc(m.name) + '</div><span class="tile-tools"><span class="badge ' + badgeCls + '">' + esc(badgeTxt) + '</span><span class="tile-grip" title="Przeciagnij modul">&#8942;&#8942;</span></span></div>' +
-          '<div class="mod-meta">' + esc(m.type === 'ipmon' ? ((st.ip || '') + ' - ' + (st.method === 'tcp' ? 'TCP' : 'ping')) : 'Monitoring urzadzenia Tuya') + '</div>' +
           '<div class="tiles">' +
             '<div class="tile"><div class="lbl">IP</div><div class="val">' + esc(ipStateText(ipState)) + '</div></div>' +
             '<div class="tile"><div class="lbl">Czas</div><div class="val">' + esc(fmt(st.ip_ms, 'ms', 0)) + '</div></div>' +
             (m.type === 'devmon' ? '<div class="tile"><div class="lbl">Dane</div><div class="val">' + (st.sample_ok === true ? 'OK' : (st.sample_ok === false ? 'BRAK' : '-')) + '</div></div>' : '') +
             (m.type === 'devmon' ? '<div class="tile"><div class="lbl">Online</div><div class="val">' + (st.online === true ? 'TAK' : (st.online === false ? 'NIE' : '-')) + '</div></div>' : '') +
           '</div>' +
-          (st.ip_error ? '<div class="mod-meta">' + esc(st.ip_error) + '</div>' : '') +
-          '<div class="ctlbar"><span class="sumlink" role="button" tabindex="0" data-mon-details="' + esc(m.id) + '">Szczegoly &rsaquo;</span></div>' +
+          '<div class="ctlbar"><span class="mod-meta-inline" title="' + esc(monMetaFull) + '">' + esc(monMetaFull) + '</span><span class="sumlink" role="button" tabindex="0" data-mon-details="' + esc(m.id) + '">Szczegoly &rsaquo;</span></div>' +
           '<span class="tile-resize" title="Zmien rozmiar"></span></div>';
       } else if (m.type === 'clock') {
         html += '<div class="card mod-screen-card" data-screen-mod="' + esc(m.id) + '">' +
