@@ -687,6 +687,10 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
           </label>
         </div>
         <div id="modTuyaFields" class="formgrid" style="margin-top:12px">
+          <label id="modTuyaUnlockWrap" class="field" style="grid-column:1/-1;flex-direction:row;align-items:center;gap:8px" hidden>
+            <input id="modDevUnlock" type="checkbox" autocomplete="off">
+            <span>Edytuj wszystkie pola (zmiana Device ID, IP, Local key, wersji protokolu lub DP moze utracic polaczenie z modulem)</span>
+          </label>
           <label class="field">Device ID
             <input id="modDevId" type="text" autocomplete="off" placeholder="np. eb1234567890abcdef">
           </label>
@@ -730,6 +734,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
           <label class="field" style="flex-direction:row;align-items:center;gap:8px"><input id="modMonEnabled" type="checkbox" checked> Monitoring wlaczony</label>
         </div>
         <div class="toolbar" style="margin-top:14px;margin-bottom:0">
+          <button id="btnNewModule" class="act" type="button">Nowy modul</button>
           <button id="btnSaveModule" class="act primary" type="button">Zapisz modul</button>
           <button id="btnCancelModule" class="act cancel" type="button" hidden>Anuluj</button>
           <span id="modInfo" class="msg"></span>
@@ -1080,6 +1085,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
   var actionsList = [];
   var screensList = [];
   var editingModuleId = null;
+  var moduleEditCritical = null;
   var editingActionId = null;
   var editingScreenId = null;
   var currentScreenId = '';
@@ -2245,8 +2251,17 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
 
   function updateScreenClocks(now) {
     now = now || new Date();
+    var analog = appearance.clock_type === 'analog';
     var ts = document.querySelectorAll('.scr-clock-time');
-    for (var i = 0; i < ts.length; i++) ts[i].textContent = pad2(now.getHours()) + ':' + pad2(now.getMinutes());
+    for (var i = 0; i < ts.length; i++) {
+      ts[i].hidden = analog;
+      ts[i].textContent = pad2(now.getHours()) + ':' + pad2(now.getMinutes());
+    }
+    var cvs = document.querySelectorAll('.scr-clock-analog');
+    for (var c = 0; c < cvs.length; c++) {
+      cvs[c].hidden = !analog;
+      if (analog) drawAnalogClock(now, cvs[c]);
+    }
     var ds = document.querySelectorAll('.scr-clock-date');
     for (var j = 0; j < ds.length; j++) ds[j].textContent = pad2(now.getDate()) + '.' + pad2(now.getMonth() + 1) + '.' + now.getFullYear();
     var ws = document.querySelectorAll('.scr-clock-day');
@@ -3516,11 +3531,33 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     if ($('modTuyaFields')) $('modTuyaFields').hidden = t !== 'tuya';
     if ($('modIpFields')) $('modIpFields').hidden = t !== 'ipmon';
     if ($('modDevMonFields')) $('modDevMonFields').hidden = t !== 'devmon';
+    var editTuya = t === 'tuya' && !!editingModuleId && !!moduleEditCritical;
+    var unlock = $('modDevUnlock') && $('modDevUnlock').checked;
+    if ($('modTuyaUnlockWrap')) $('modTuyaUnlockWrap').hidden = !editTuya;
+    if ($('modDevUnlock')) $('modDevUnlock').disabled = !editTuya;
+    var crit = ['modDevId', 'modDevIp', 'modDevKey', 'modDevVersion', 'modDevDp'];
+    for (var i = 0; i < crit.length; i++) {
+      var el = $(crit[i]);
+      if (!el) continue;
+      el.disabled = editTuya && !unlock;
+      if (el.classList) el.classList.toggle('locked', editTuya && !unlock);
+    }
     if ($('modPort')) $('modPort').disabled = !$('modMethod') || $('modMethod').value !== 'tcp';
+  }
+
+  function restoreTuyaCriticalFields() {
+    if (!moduleEditCritical) return;
+    if ($('modDevId')) $('modDevId').value = moduleEditCritical.modDevId;
+    if ($('modDevIp')) $('modDevIp').value = moduleEditCritical.modDevIp;
+    if ($('modDevKey')) $('modDevKey').value = moduleEditCritical.modDevKey;
+    if ($('modDevVersion')) $('modDevVersion').value = moduleEditCritical.modDevVersion;
+    if ($('modDevDp')) $('modDevDp').value = moduleEditCritical.modDevDp;
   }
 
   function resetModuleForm() {
     editingModuleId = null;
+    moduleEditCritical = null;
+    if ($('modDevUnlock')) $('modDevUnlock').checked = false;
     if ($('modType')) { $('modType').disabled = false; $('modType').value = 'tuya'; }
     if ($('modName')) $('modName').value = '';
     if ($('modDevId')) $('modDevId').value = '';
@@ -3591,15 +3628,24 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     }
     if (!m) return;
     editingModuleId = m.id;
+    moduleEditCritical = null;
+    if ($('modDevUnlock')) $('modDevUnlock').checked = false;
     $('modType').value = m.type;
     $('modType').disabled = true;
     $('modName').value = m.name || '';
-    if (m.type === 'tuya' && m.device) {
-      $('modDevId').value = m.device.id || '';
-      $('modDevIp').value = m.device.ip || '';
-      $('modDevKey').value = m.device.key || '';
-      $('modDevVersion').value = m.device.version || '3.3';
-      $('modDevDp').value = m.device.dp || '1';
+    if (m.type === 'tuya') {
+      if (m.device) {
+        $('modDevId').value = m.device.id || '';
+        $('modDevIp').value = m.device.ip || '';
+        $('modDevKey').value = m.device.key || '';
+        $('modDevVersion').value = m.device.version || '3.3';
+        $('modDevDp').value = m.device.dp || '1';
+      }
+      moduleEditCritical = {
+        modDevId: $('modDevId').value, modDevIp: $('modDevIp').value,
+        modDevKey: $('modDevKey').value, modDevVersion: $('modDevVersion').value,
+        modDevDp: $('modDevDp').value
+      };
     } else if (m.type === 'ipmon' && m.monitor) {
       $('modIp').value = m.monitor.ip || '';
       $('modMethod').value = m.monitor.method === 'tcp' ? 'tcp' : 'ping';
@@ -3624,6 +3670,11 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
       modulesLoaded = true;
       moduleStateMap = {};
       modulesList.forEach(function (m) { moduleStateMap[m.id] = m; });
+      if (editingModuleId) {
+        var stillExists = false;
+        modulesList.forEach(function (m) { if (m.id === editingModuleId) stillExists = true; });
+        if (!stillExists) resetModuleForm();
+      }
       renderModulesTable();
       renderModuleSelectors();
       syncModuleForm();
@@ -3634,12 +3685,22 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     var typ = $('modType').value;
     var name = $('modName').value.trim();
     var body = { type: typ, name: name, config: {} };
+    if (editingModuleId) body.id = editingModuleId;
     if (typ === 'tuya') {
-      body.config = {
-        id: $('modDevId').value.trim(), name: name, ip: $('modDevIp').value.trim(),
-        key: $('modDevKey').value.trim(), version: $('modDevVersion').value,
-        dp: $('modDevDp').value.trim() || '1'
-      };
+      if (editingModuleId && moduleEditCritical && !($('modDevUnlock') && $('modDevUnlock').checked)) {
+        restoreTuyaCriticalFields();
+        body.config = {
+          id: moduleEditCritical.modDevId, name: name, ip: moduleEditCritical.modDevIp,
+          key: moduleEditCritical.modDevKey, version: moduleEditCritical.modDevVersion,
+          dp: moduleEditCritical.modDevDp
+        };
+      } else {
+        body.config = {
+          id: $('modDevId').value.trim(), name: name, ip: $('modDevIp').value.trim(),
+          key: $('modDevKey').value.trim(), version: $('modDevVersion').value,
+          dp: $('modDevDp').value.trim() || '1'
+        };
+      }
     } else if (typ === 'ipmon') {
       body.config = { name: name, ip: $('modIp').value.trim(), method: $('modMethod').value, port: Number($('modPort').value || 80), enabled: true };
       if (editingModuleId) {
@@ -4443,7 +4504,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
       } else if (m.type === 'clock') {
         html += '<div class="card mod-screen-card" data-screen-mod="' + esc(m.id) + '">' +
           '<div class="row"><div class="name">' + esc(m.name) + '</div><span class="tile-tools"><span class="badge ' + (disabledMod ? 'off' : 'online') + '">' + (disabledMod ? 'WYLACZONY' : 'OK') + '</span><span class="tile-grip" title="Przeciagnij modul">&#8942;&#8942;</span></span></div>' +
-          '<div class="clock-body"><div class="scr-clock-time">--:--</div><div class="scr-clock-date">-</div><div class="scr-clock-day">-</div></div><span class="tile-resize" title="Zmien rozmiar"></span></div>';
+          '<div class="clock-body"><canvas class="clock-analog scr-clock-analog" hidden></canvas><div class="scr-clock-time">--:--</div><div class="scr-clock-date">-</div><div class="scr-clock-day">-</div></div><span class="tile-resize" title="Zmien rozmiar"></span></div>';
       } else if (m.type === 'heating') {
         var hOk = !!st.online && !disabledMod;
         html += '<div class="card mod-screen-card" data-screen-mod="' + esc(m.id) + '">' +
@@ -4736,6 +4797,15 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
   $('adminTabAppearance').addEventListener('click', function () { setAdminTab('appearance'); });
   $('modType').addEventListener('change', syncModuleForm);
   $('modMethod').addEventListener('change', syncModuleForm);
+  $('modDevUnlock').addEventListener('change', function () {
+    if (!this.checked) restoreTuyaCriticalFields();
+    syncModuleForm();
+  });
+  $('btnNewModule').addEventListener('click', function () {
+    resetModuleForm();
+    showMsg($('modInfo'), 'Nowy modul - wybierz typ.', true);
+    if ($('modType')) $('modType').focus();
+  });
   $('btnSaveModule').addEventListener('click', saveModule);
   $('btnCancelModule').addEventListener('click', function () { resetModuleForm(); showMsg($('modInfo'), 'Anulowano edycje.', true); });
   $('actTriggerType').addEventListener('change', syncActForm);

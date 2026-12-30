@@ -23,7 +23,7 @@ except ImportError:
 import tuya_proto
 from tuya_proto import TuyaClient, TuyaError, energy_from_dps
 
-VERSION = "0.5.0"
+VERSION = "0.5.4"
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(BASE_DIR, "web")
 DATA_DIR = os.environ.get("TUYA_DATA_DIR", os.path.join(BASE_DIR, "data"))
@@ -2075,11 +2075,7 @@ def load_screens():
         if isinstance(s, dict) and s.get("id") == "screen-control":
             control = s
             break
-    mods = None
-    if control is None or changed:
-        mods = load_modules()
     if control is None:
-        all_ids = [m.get("id") for m in (mods or []) if m.get("id")]
         old = None
         for s in screens:
             if not isinstance(s, dict):
@@ -2089,14 +2085,11 @@ def load_screens():
         if old is not None:
             old["id"] = "screen-control"
             old["name"] = "Kontrola"
-            if isinstance(old.get("modules"), list):
-                if "monstatus" in all_ids and "monstatus" not in old["modules"]:
-                    old["modules"].append("monstatus")
-            else:
-                old["modules"] = all_ids
+            if not isinstance(old.get("modules"), list):
+                old["modules"] = []
             control = old
         else:
-            control = {"id": "screen-control", "name": "Kontrola", "modules": all_ids}
+            control = {"id": "screen-control", "name": "Kontrola", "modules": []}
             screens.insert(0, control)
         changed = True
     if changed:
@@ -2220,8 +2213,22 @@ def save_module_from_post(data):
             if "monitor_enabled" in cfg:
                 dev["monitor_enabled"] = _bool_flag(cfg.get("monitor_enabled"))
             save_devices(devices)
-        mid = "devmon:" + did
         mod_name = name or ((dev.get("name") or did) + " - monitoring")
+        req_id = str(data.get("id") or "").strip()
+        base_mid = "devmon:" + did
+        existing = _read_modules_doc()
+        existing_ids = set()
+        for em in existing.get("modules") or []:
+            if isinstance(em, dict) and em.get("id"):
+                existing_ids.add(em["id"])
+        for hm in existing.get("hidden") or []:
+            existing_ids.add(hm)
+        if req_id.startswith("devmon:") and req_id in existing_ids:
+            mid = req_id
+        elif base_mid in existing_ids:
+            mid = base_mid + ":" + uuid.uuid4().hex[:8]
+        else:
+            mid = base_mid
         mod_cfg = {"device_id": did}
     elif typ == "ipmon":
         raw_mon = dict(cfg)
