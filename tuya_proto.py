@@ -4,9 +4,11 @@ import hashlib
 import hmac
 import json
 import os
+import select
 import socket
 import struct
 import time
+from concurrent.futures import ThreadPoolExecutor
 from hashlib import md5
 
 PREFIX = 0x000055AA
@@ -64,6 +66,9 @@ for _x in range(256):
 INV_SBOX = [0] * 256
 for _i, _v in enumerate(SBOX):
     INV_SBOX[_v] = _i
+# Tablice mnożenia w GF(2^8) dla MixColumns - wielokrotnie szybsze niż liczenie w locie.
+MUL2, MUL3, MUL9, MUL11, MUL13, MUL14 = [
+    bytes(bytearray(_gmul(_x, _m) for _x in range(256))) for _m in (2, 3, 9, 11, 13, 14)]
 
 
 def _expand_key(key):
@@ -90,10 +95,10 @@ def _encrypt_block(block, round_keys):
             for c in range(4):
                 i = 4 * c
                 a0, a1, a2, a3 = s[i], s[i + 1], s[i + 2], s[i + 3]
-                s[i] = _gmul(a0, 2) ^ _gmul(a1, 3) ^ a2 ^ a3
-                s[i + 1] = a0 ^ _gmul(a1, 2) ^ _gmul(a2, 3) ^ a3
-                s[i + 2] = a0 ^ a1 ^ _gmul(a2, 2) ^ _gmul(a3, 3)
-                s[i + 3] = _gmul(a0, 3) ^ a1 ^ a2 ^ _gmul(a3, 2)
+                s[i] = MUL2[a0] ^ MUL3[a1] ^ a2 ^ a3
+                s[i + 1] = a0 ^ MUL2[a1] ^ MUL3[a2] ^ a3
+                s[i + 2] = a0 ^ a1 ^ MUL2[a2] ^ MUL3[a3]
+                s[i + 3] = MUL3[a0] ^ a1 ^ a2 ^ MUL2[a3]
         rk = round_keys[rnd]
         s = [s[i] ^ rk[i] for i in range(16)]
     return bytes(s)
@@ -113,10 +118,10 @@ def _decrypt_block(block, round_keys):
             for c in range(4):
                 i = 4 * c
                 a0, a1, a2, a3 = s[i], s[i + 1], s[i + 2], s[i + 3]
-                s[i] = _gmul(a0, 14) ^ _gmul(a1, 11) ^ _gmul(a2, 13) ^ _gmul(a3, 9)
-                s[i + 1] = _gmul(a0, 9) ^ _gmul(a1, 14) ^ _gmul(a2, 11) ^ _gmul(a3, 13)
-                s[i + 2] = _gmul(a0, 13) ^ _gmul(a1, 9) ^ _gmul(a2, 14) ^ _gmul(a3, 11)
-                s[i + 3] = _gmul(a0, 11) ^ _gmul(a1, 13) ^ _gmul(a2, 9) ^ _gmul(a3, 14)
+                s[i] = MUL14[a0] ^ MUL11[a1] ^ MUL13[a2] ^ MUL9[a3]
+                s[i + 1] = MUL9[a0] ^ MUL14[a1] ^ MUL11[a2] ^ MUL13[a3]
+                s[i + 2] = MUL13[a0] ^ MUL9[a1] ^ MUL14[a2] ^ MUL11[a3]
+                s[i + 3] = MUL11[a0] ^ MUL13[a1] ^ MUL9[a2] ^ MUL14[a3]
     return bytes(s)
 
 
@@ -172,40 +177,33 @@ def _ghash(h, aad, ct):
     return y.to_bytes(16, "big")
 
 
+def _xor(a, b):
+    return bytes([x ^ y for x, y in zip(a, b)])
+
+
+def _gcm_ctr(rk, iv, data):
+    out = b""
+    for i in range(0, len(data), 16):
+        out += _xor(data[i:i + 16], _encrypt_block(iv + struct.pack(">I", i // 16 + 2), rk))
+    return out
+
+
+def _gcm_tag(rk, iv, aad, ct):
+    h = int.from_bytes(_encrypt_block(b"\x00" * 16, rk), "big")
+    return _xor(_ghash(h, aad, ct), _encrypt_block(iv + b"\x00\x00\x00\x01", rk))
+
+
 def aes_gcm_encrypt(key, iv, plaintext, aad):
     rk = _expand_key(key)
-
-    def enc_block(b):
-        return _encrypt_block(b, rk)
-
-    h = int.from_bytes(enc_block(b"\x00" * 16), "big")
-    j0 = iv + b"\x00\x00\x00\x01"
-    ct = b""
-    counter = 1
-    for i in range(0, len(plaintext), 16):
-        counter = (counter + 1) & 0xFFFFFFFF
-        ks = enc_block(iv + struct.pack(">I", counter))
-        chunk = plaintext[i:i + 16]
-        ct += bytes([a ^ b for a, b in zip(chunk, ks)])
-    tag = bytes([a ^ b for a, b in zip(_ghash(h, aad, ct), enc_block(j0))])
-    return ct, tag
+    ct = _gcm_ctr(rk, iv, plaintext)
+    return ct, _gcm_tag(rk, iv, aad, ct)
 
 
 def aes_gcm_decrypt(key, iv, ct, tag, aad):
     rk = _expand_key(key)
-    h = int.from_bytes(_encrypt_block(b"\x00" * 16, rk), "big")
-    j0 = iv + b"\x00\x00\x00\x01"
-    expected = bytes([a ^ b for a, b in zip(_ghash(h, aad, ct), _encrypt_block(j0, rk))])
-    if not hmac.compare_digest(expected, tag):
+    if not hmac.compare_digest(_gcm_tag(rk, iv, aad, ct), tag):
         raise TuyaError("GCM: zły tag uwierzytelniający")
-    pt = b""
-    counter = 1
-    for i in range(0, len(ct), 16):
-        counter = (counter + 1) & 0xFFFFFFFF
-        ks = _encrypt_block(iv + struct.pack(">I", counter), rk)
-        chunk = ct[i:i + 16]
-        pt += bytes([a ^ b for a, b in zip(chunk, ks)])
-    return pt
+    return _gcm_ctr(rk, iv, ct)
 
 
 class TuyaError(Exception):
@@ -262,10 +260,9 @@ class TuyaClient(object):
         rest = self._recv_exact(length)
         if len(rest) < 12:
             raise TuyaError("za krótka ramka")
-        retcode = struct.unpack(">I", rest[:4])[0]
         end_len = 36 if hmac_key else 8
         payload = rest[4:length - end_len]
-        return cmd, retcode, payload
+        return cmd, payload
 
     def _send_frame_35(self, cmd, payload, key):
         iv = os.urandom(12)
@@ -338,7 +335,7 @@ class TuyaClient(object):
         else:
             self._send_frame(CMD_SESS_NEG_START, self._encrypt(self.local_nonce, self.key), hmac_key=self.key)
             for _ in range(3):
-                cmd, retcode, payload = self._recv_frame(hmac_key=self.key)
+                cmd, payload = self._recv_frame(hmac_key=self.key)
                 if cmd == CMD_SESS_NEG_RESP and payload:
                     plain = self._decrypt(payload, self.key)
                     break
@@ -349,11 +346,10 @@ class TuyaClient(object):
         if not hmac.compare_digest(want, plain[16:48]):
             raise TuyaError("handshake: zły HMAC (zły local key?)")
         finish = hmac.new(self.key, self.remote_nonce, hashlib.sha256).digest()
-        xored = bytes([a ^ b for (a, b) in zip(self.local_nonce, self.remote_nonce)])
+        xored = _xor(self.local_nonce, self.remote_nonce)
         if self.version >= 3.5:
             self._send_frame_35(CMD_SESS_NEG_FINISH, finish, self.key)
-            ct, tag = aes_gcm_encrypt(self.key, self.local_nonce[:12], xored, b"")
-            self.local_key = ct
+            self.local_key = aes_gcm_encrypt(self.key, self.local_nonce[:12], xored, b"")[0]
         else:
             self._send_frame(CMD_SESS_NEG_FINISH, self._encrypt(finish, self.key), hmac_key=self.key)
             self.local_key = aes_ecb_encrypt(xored, self.key)
@@ -381,21 +377,16 @@ class TuyaClient(object):
             obj["dps"] = obj["data"]["dps"]
         return obj
 
-    def _recv_response(self):
-        if self.version >= 3.5:
-            for _ in range(4):
-                cmd, payload = self._recv_frame_35(self.local_key)
-                if not payload:
-                    continue
+    def _recv_response(self, tries=4):
+        """Pierwsza niepusta odpowiedź urządzenia albo None."""
+        for _ in range(tries):
+            if self.version >= 3.5:
+                payload = self._recv_frame_35(self.local_key)[1]
+            else:
+                payload = self._recv_frame(hmac_key=self.local_key if self.version == 3.4 else None)[1]
+            if payload:
                 return self._decode_payload(payload)
-            raise TuyaError("brak odpowiedzi z urządzenia")
-        hmac_key = self.local_key if self.version == 3.4 else None
-        for _ in range(4):
-            cmd, retcode, payload = self._recv_frame(hmac_key=hmac_key)
-            if not payload:
-                continue
-            return self._decode_payload(payload)
-        raise TuyaError("brak odpowiedzi z urządzenia")
+        return None
 
     def status(self):
         self._connect()
@@ -407,7 +398,10 @@ class TuyaClient(object):
                     "gwId": self.device_id, "devId": self.device_id,
                     "uid": self.device_id, "t": str(int(time.time())),
                 })
-            return self._recv_response()
+            response = self._recv_response()
+            if response is None:
+                raise TuyaError("brak odpowiedzi z urządzenia")
+            return response
         finally:
             self._close()
 
@@ -424,57 +418,32 @@ class TuyaClient(object):
                     "devId": self.device_id, "uid": self.device_id,
                     "t": str(int(time.time())), "dps": {str(dp): value},
                 })
-            result = None
-            if self.version >= 3.5:
-                for _ in range(3):
-                    try:
-                        cmd, payload = self._recv_frame_35(self.local_key)
-                    except socket.timeout:
-                        break
-                    if payload:
-                        result = self._decode_payload(payload)
-                        break
-            else:
-                hmac_key = self.local_key if self.version == 3.4 else None
-                for _ in range(3):
-                    try:
-                        cmd, retcode, payload = self._recv_frame(hmac_key=hmac_key)
-                    except socket.timeout:
-                        break
-                    if payload:
-                        result = self._decode_payload(payload)
-                        break
-            return result
+            try:
+                return self._recv_response(tries=3)
+            except socket.timeout:
+                return None  # nie każde urządzenie potwierdza zmianę
         finally:
             self._close()
 
 
 def energy_from_dps(dps):
-    def num(key):
+    # Nowsze gniazdka: DP20-23, klasyczne: DP17-20 (energia Wh, prąd mA, moc W*10, napięcie V*10).
+    if any(k in dps for k in ("21", "22", "23")):
+        total, current, power, voltage = "20", "21", "22", "23"
+    else:
+        total, current, power, voltage = "17", "18", "19", "20"
+
+    def scaled(key, divisor, digits):
         v = dps.get(key)
         if isinstance(v, bool) or not isinstance(v, (int, float)):
             return None
-        return v
-    if any(k in dps for k in ("21", "22", "23")):
-        power = num("22")
-        voltage = num("23")
-        current = num("21")
-        total = num("20")
-        return {
-            "power_w": round(power / 10.0, 1) if power is not None else None,
-            "voltage_v": round(voltage / 10.0, 1) if voltage is not None else None,
-            "current_a": round(current / 1000.0, 3) if current is not None else None,
-            "energy_kwh": round(total / 1000.0, 3) if total is not None else None,
-        }
-    power = num("19")
-    voltage = num("20")
-    current = num("18")
-    total = num("17")
+        return round(v / divisor, digits)
+
     return {
-        "power_w": round(power / 10.0, 1) if power is not None else None,
-        "voltage_v": round(voltage / 10.0, 1) if voltage is not None else None,
-        "current_a": round(current / 1000.0, 3) if current is not None else None,
-        "energy_kwh": round(total / 1000.0, 3) if total is not None else None,
+        "power_w": scaled(power, 10.0, 1),
+        "voltage_v": scaled(voltage, 10.0, 1),
+        "current_a": scaled(current, 1000.0, 3),
+        "energy_kwh": scaled(total, 1000.0, 3),
     }
 
 
@@ -552,123 +521,97 @@ def read_arp():
 
 
 def _tcp_open(ip, port, timeout=0.35):
-    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    s.settimeout(timeout)
     try:
-        s.connect((ip, port))
+        socket.create_connection((ip, port), timeout).close()
         return True
-    except Exception:
+    except OSError:
         return False
-    finally:
-        try:
-            s.close()
-        except Exception:
-            pass
 
 
-def discover(seconds=5.0, sweep=True):
-    found = {}
+def _open_listeners():
     socks = []
     for port in UDP_PORTS:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         try:
-            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
             s.bind(("", port))
             s.setblocking(False)
             socks.append(s)
-        except Exception:
-            pass
-    select = None
-    try:
-        import select as _select
-        select = _select
-    except Exception:
-        pass
-    end = time.time() + seconds
-    local_ip, prefix = local_ip_and_subnet()
-    broadcast_targets = []
-    if prefix:
-        broadcast_targets = ["255.255.255.255", "%s.255" % prefix]
-    send_sock = None
-    req_packet = None
-    next_broadcast = 0.0
-    if local_ip and broadcast_targets:
-        try:
-            send_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            send_sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-            send_sock.bind((local_ip, 0))
-            req_packet = _build_udp_req_devinfo(local_ip)
-        except Exception:
-            send_sock = None
-    while time.time() < end and socks:
-        now = time.time()
-        if send_sock and req_packet and now >= next_broadcast:
-            for target in broadcast_targets:
-                try:
-                    send_sock.sendto(req_packet, (target, 7000))
-                except Exception:
-                    pass
-            next_broadcast = now + 1.5
-        ready = None
-        if select:
-            ready = select.select(socks, [], [], 0.2)[0]
-        else:
-            ready = socks
-            time.sleep(0.2)
-        for s in ready:
-            while True:
-                try:
-                    data, addr = s.recvfrom(4096)
-                except Exception:
-                    break
-                obj = _decode_udp(data)
-                if not isinstance(obj, dict):
-                    continue
-                gw = obj.get("gwId") or obj.get("id")
-                if not gw:
-                    continue
-                ip = obj.get("ip") if isinstance(obj.get("ip"), str) and obj.get("ip") else addr[0]
-                if ip != addr[0]:
-                    ip = addr[0]
-                rec = found.setdefault(ip, {"ip": ip, "gw_id": None, "version": "", "product_key": "", "name": ""})
-                rec["gw_id"] = gw
-                if obj.get("version"):
-                    rec["version"] = str(obj.get("version"))
-                if obj.get("productKey"):
-                    rec["product_key"] = obj.get("productKey")
-                if obj.get("name"):
-                    rec["name"] = obj.get("name")
-    if send_sock:
-        try:
-            send_sock.close()
-        except Exception:
-            pass
-    for s in socks:
-        try:
+        except OSError:
             s.close()
-        except Exception:
-            pass
-    if sweep:
-        local_ip, prefix = local_ip_and_subnet()
-        if prefix:
-            from concurrent.futures import ThreadPoolExecutor
-            def probe(i):
-                ip = "%s.%d" % (prefix, i)
-                if ip == local_ip:
-                    return None
-                return ip if _tcp_open(ip, 6668) else None
-            try:
-                with ThreadPoolExecutor(max_workers=24) as ex:
-                    for ip in ex.map(probe, range(1, 255)):
-                        if ip and ip not in found:
-                            found[ip] = {"ip": ip, "gw_id": None, "version": "", "product_key": "", "name": ""}
-            except Exception:
-                pass
+    return socks
+
+
+def _open_sender(local_ip):
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        s.bind((local_ip, 0))
+        return s
+    except OSError:
+        s.close()
+        return None
+
+
+def _new_record(ip):
+    return {"ip": ip, "gw_id": None, "version": "", "product_key": "", "name": ""}
+
+
+def _receive_broadcasts(sock, found):
+    while True:
+        try:
+            data, addr = sock.recvfrom(4096)
+        except OSError:
+            return
+        obj = _decode_udp(data)
+        gw = (obj.get("gwId") or obj.get("id")) if isinstance(obj, dict) else None
+        if not gw:
+            continue
+        rec = found.setdefault(addr[0], _new_record(addr[0]))
+        rec["gw_id"] = gw
+        rec["version"] = str(obj.get("version") or rec["version"])
+        rec["product_key"] = obj.get("productKey") or rec["product_key"]
+        rec["name"] = obj.get("name") or rec["name"]
+
+
+def _listen(seconds, local_ip, prefix, found):
+    socks = _open_listeners()
+    if not socks:
+        return
+    sender = _open_sender(local_ip) if prefix else None
+    request = _build_udp_req_devinfo(local_ip) if sender else None
+    end = time.time() + seconds
+    next_broadcast = 0.0
+    try:
+        while time.time() < end:
+            if sender and time.time() >= next_broadcast:
+                next_broadcast = time.time() + 1.5
+                for target in ("255.255.255.255", "%s.255" % prefix):
+                    try:
+                        sender.sendto(request, (target, 7000))
+                    except OSError:
+                        pass
+            for s in select.select(socks, [], [], 0.2)[0]:
+                _receive_broadcasts(s, found)
+    finally:
+        for s in socks + ([sender] if sender else []):
+            s.close()
+
+
+def discover(seconds=5.0, sweep=True):
+    found = {}
+    local_ip, prefix = local_ip_and_subnet()
+    _listen(seconds, local_ip, prefix, found)
+    if sweep and prefix:
+        ips = ["%s.%d" % (prefix, i) for i in range(1, 255)]
+        ips = [ip for ip in ips if ip != local_ip and ip not in found]
+        with ThreadPoolExecutor(max_workers=24) as pool:
+            for ip, is_open in zip(ips, pool.map(lambda x: _tcp_open(x, 6668), ips)):
+                if is_open:
+                    found[ip] = _new_record(ip)
     arp = read_arp()
     out = []
     for ip in sorted(found, key=lambda x: tuple(int(p) if p.isdigit() else 0 for p in x.split("."))):
-        rec = found[ip]
-        rec["mac"] = arp.get(ip, "")
-        out.append(rec)
+        out.append(dict(found[ip], mac=arp.get(ip, "")))
     return out
