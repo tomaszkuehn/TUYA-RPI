@@ -23,7 +23,7 @@ except ImportError:
 import tuya_proto
 from tuya_proto import TuyaClient, TuyaError, energy_from_dps
 
-VERSION = "0.5.6"
+VERSION = "0.6.0"
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(BASE_DIR, "web")
 DATA_DIR = os.environ.get("TUYA_DATA_DIR", os.path.join(BASE_DIR, "data"))
@@ -37,6 +37,9 @@ SCREENS_FILE = os.path.join(DATA_DIR, "screens.json")
 MONITOR_HIST_FILE = os.path.join(DATA_DIR, "monitor_history.jsonl")
 SETTINGS_FILE = os.path.join(DATA_DIR, "settings.json")
 BACKGROUND_FILE = os.path.join(DATA_DIR, "background.img")
+PHOTOS_DIR = os.path.join(DATA_DIR, "photos")
+PHOTO_MIMES = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp", "image/gif": ".gif"}
+PHOTO_EXT_MIMES = {".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif"}
 HEATING_FILE = os.environ.get("TUYA_HEATING_FILE", "/var/www/html/temp.json")
 BG_MIMES = ("image/png", "image/jpeg", "image/webp", "image/gif")
 HISTORY_LOCK = threading.Lock()
@@ -196,6 +199,13 @@ def save_settings(data):
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=1)
     os.replace(tmp, SETTINGS_FILE)
+
+
+def _photo_path(name):
+    name = str(name or "").strip()
+    if not name or len(name) > 80 or not re.match(r"^[0-9A-Za-z_\-]+\.(?:png|jpg|webp|gif)$", name):
+        return None
+    return os.path.join(PHOTOS_DIR, name)
 
 
 def _int_list(value, length=None):
@@ -1526,7 +1536,7 @@ def control_device(dev, action, value):
     return out
 
 
-MODULE_TYPES = ("tuya", "devmon", "ipmon", "clock", "heating", "monstatus")
+MODULE_TYPES = ("tuya", "devmon", "ipmon", "clock", "heating", "monstatus", "photo")
 RULE_OPS = ("eq", "ne", "gt", "lt", "ge", "le", "truthy", "falsy")
 RULE_ACTIONS = ("on", "off", "toggle")
 
@@ -1738,7 +1748,7 @@ def _module_state_for(m, st_by_dev, ss, now):
         }
     if typ == "clock":
         lt = time.localtime(now)
-        days = ["Poniedziałek", "Wtorek", "Środa", "Czwartek", "Piatek", "Sobota", "Niedziela"]
+        days = ["Poniedziałek", "Wtorek", "Środa", "Czwartek", "Piątek", "Sobota", "Niedziela"]
         return {
             "now": int(now), "time": time.strftime("%H:%M", lt), "time_s": time.strftime("%H:%M:%S", lt),
             "date": time.strftime("%d.%m.%Y", lt), "weekday": lt.tm_wday,
@@ -1766,6 +1776,10 @@ def _module_state_for(m, st_by_dev, ss, now):
             "titles": [p.get("title") for p in probs],
             "problem": bad,
         }
+    if typ == "photo":
+        p = _photo_path(cfg.get("photo"))
+        ok = bool(p and os.path.exists(p))
+        return {"ok": ok, "problem": not ok, "photo": cfg.get("photo") or ""}
     return {"problem": False}
 
 
@@ -2163,7 +2177,7 @@ def normalize_screen(raw):
 def save_module_from_post(data):
     typ = str(data.get("type") or "").strip().lower()
     if typ not in MODULE_TYPES:
-        raise ValueError("typ modułu musi być tuya, devmon, ipmon, clock lub heating")
+        raise ValueError("typ modułu musi być tuya, devmon, ipmon, clock, heating, monstatus lub photo")
     cfg = data.get("config") if isinstance(data.get("config"), dict) else {}
     if not cfg:
         for k in ("device_id", "monitor_id", "name", "ip", "key", "local_key", "id", "gwId", "version", "dp",
@@ -2250,6 +2264,20 @@ def save_module_from_post(data):
         mid = "ipmon:" + str(mon["id"])
         mod_name = name or mon.get("name") or mon.get("ip") or mid
         mod_cfg = {"monitor_id": str(mon["id"])}
+    elif typ == "photo":
+        req_id = str(data.get("id") or "").strip()
+        if req_id.startswith("photo:") and re.match(r"^photo:[0-9A-Za-z_\-]+$", req_id):
+            mid = req_id
+        else:
+            mid = "photo:" + uuid.uuid4().hex[:10]
+        photo = str(cfg.get("photo") or "").strip()
+        if photo and not _photo_path(photo):
+            raise ValueError("nieprawidłowa nazwa pliku zdjęcia")
+        fit = str(cfg.get("fit") or "cover").strip().lower()
+        if fit not in ("cover", "contain"):
+            fit = "cover"
+        mod_name = name or "Zdjęcie"
+        mod_cfg = {"photo": photo, "fit": fit}
     else:
         mid = typ
         defaults = {"clock": "Zegar", "heating": "Ogrzewanie", "monstatus": "Status monitoringu"}
@@ -2419,6 +2447,27 @@ class Handler(BaseHTTPRequestHandler):
                     body = f.read()
             except Exception:
                 self._json(404, {"ok": False, "error": "brak tła"})
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", mime)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self._cors()
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if path.startswith("/api/photos/"):
+            name = unquote(path[len("/api/photos/"):])
+            full = _photo_path(name)
+            if not full or not os.path.exists(full):
+                self._json(404, {"ok": False, "error": "brak zdjęcia"})
+                return
+            mime = PHOTO_EXT_MIMES.get(os.path.splitext(name)[1].lower(), "application/octet-stream")
+            try:
+                with open(full, "rb") as f:
+                    body = f.read()
+            except Exception:
+                self._json(404, {"ok": False, "error": "brak zdjęcia"})
                 return
             self.send_response(200)
             self.send_header("Content-Type", mime)
@@ -2686,6 +2735,33 @@ class Handler(BaseHTTPRequestHandler):
                 cur["background"] = mime
                 save_settings(cur)
             self._json(200, {"ok": True, "settings": cur})
+            return
+        if path == "/api/photos":
+            raw = data.get("data")
+            if not isinstance(raw, str):
+                self._json(400, {"ok": False, "error": "brak pola data (data URL zdjęcia)"})
+                return
+            m = re.match(r"^data:(image/(?:png|jpeg|webp|gif));base64,(.+)$", raw.strip(), re.S)
+            if not m:
+                self._json(400, {"ok": False, "error": "zdjęcie musi być PNG, JPEG, WebP lub GIF (data URL base64)"})
+                return
+            mime = m.group(1)
+            try:
+                blob = base64.b64decode(m.group(2))
+            except Exception:
+                self._json(400, {"ok": False, "error": "niepoprawne base64"})
+                return
+            if len(blob) < 1 or len(blob) > 3 * 1024 * 1024:
+                self._json(400, {"ok": False, "error": "zdjęcie musi mieć od 1 B do 3 MB"})
+                return
+            if not os.path.isdir(PHOTOS_DIR):
+                os.makedirs(PHOTOS_DIR)
+            fname = "ph-" + uuid.uuid4().hex[:12] + PHOTO_MIMES[mime]
+            tmp = os.path.join(PHOTOS_DIR, fname + ".tmp")
+            with open(tmp, "wb") as f:
+                f.write(blob)
+            os.replace(tmp, os.path.join(PHOTOS_DIR, fname))
+            self._json(200, {"ok": True, "photo": fname, "mime": mime})
             return
         if path == "/api/devices":
             try:

@@ -528,6 +528,13 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
 .mod-screen-card .mod-meta { color: var(--muted); font-size: 12px; margin-top: 4px; }
 .mod-screen-card .ctlbar .mod-meta-inline { color: var(--muted); font-size: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mod-screen-card .ctlbar .sumlink { flex: none; }
+.photo-card { display: flex; flex-direction: column; }
+.photo-card .photo-wrap { position: relative; flex: 1 1 auto; height: 180px; min-height: 60px; margin-top: 10px; border-radius: 8px; overflow: hidden; background: var(--panel2-a); }
+#screenDash.screen-free .photo-card .photo-wrap { height: auto; }
+.photo-card .photo-link { position: absolute; inset: 0; display: block; }
+.photo-card .photo-img { width: 100%; height: 100%; display: block; object-fit: cover; }
+.photo-card .photo-img.contain { object-fit: contain; }
+.photo-card .photo-empty { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; min-height: 60px; margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; padding: 8px; }
 .mod-screen-card .scr-clock-time { font-size: 34px; font-weight: 700; letter-spacing: 1px; }
 .mod-screen-card .scr-clock-date { color: var(--muted); font-size: 13px; margin-top: 4px; }
 .mod-screen-card .scr-clock-day { color: var(--muted); font-size: 13px; }
@@ -672,7 +679,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     <div id="adminPanelModules" hidden>
       <div class="card">
         <h2>Dodaj / edytuj moduł</h2>
-        <p class="muted">Moduł to funkcja systemu: urządzenie Tuya (sterowanie i odczyt parametrów), monitoring IP, monitoring urządzenia Tuya, zegar lub ogrzewanie.</p>
+        <p class="muted">Moduł to funkcja systemu: urządzenie Tuya (sterowanie i odczyt parametrów), monitoring IP, monitoring urządzenia Tuya, zegar, ogrzewanie lub zdjęcie.</p>
         <div class="formgrid">
           <label class="field">Typ modułu
             <select id="modType">
@@ -682,6 +689,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
               <option value="clock">Zegar</option>
               <option value="heating">Ogrzewanie</option>
               <option value="monstatus">Status monitoringu (zielony/czerwony)</option>
+              <option value="photo">Zdjęcie (plik graficzny na ekranie)</option>
             </select>
           </label>
           <label class="field">Nazwa modułu
@@ -734,6 +742,20 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
           <label class="field" style="flex-direction:row;align-items:center;gap:8px"><input id="modMonIp" type="checkbox" checked> Monitoruj IP (ping)</label>
           <label class="field" style="flex-direction:row;align-items:center;gap:8px"><input id="modMonData" type="checkbox" checked> Monitoruj dane / pomiary</label>
           <label class="field" style="flex-direction:row;align-items:center;gap:8px"><input id="modMonEnabled" type="checkbox" checked> Monitoring włączony</label>
+        </div>
+        <div id="modPhotoFields" class="formgrid" style="margin-top:12px" hidden>
+          <label class="field" style="grid-column:1/-1">Plik zdjęcia
+            <input id="modPhotoFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif">
+          </label>
+          <input id="modPhotoValue" type="hidden" value="">
+          <label class="field">Dopasowanie zdjęcia
+            <select id="modPhotoFit">
+              <option value="cover">Wypełnij kafelek (może przyciąć)</option>
+              <option value="contain">Dopasuj całe zdjęcie</option>
+            </select>
+          </label>
+          <label class="field" style="flex-direction:row;align-items:center;gap:8px"><input id="modPhotoRemove" type="checkbox"> Usuń zdjęcie</label>
+          <div id="modPhotoPreview" style="grid-column:1/-1;margin-top:2px" hidden><img id="modPhotoPreviewImg" alt="" style="max-width:280px;max-height:160px;border-radius:8px;display:block"></div>
         </div>
         <div class="toolbar" style="margin-top:14px;margin-bottom:0">
           <button id="btnNewModule" class="act" type="button">Nowy moduł</button>
@@ -3496,7 +3518,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
   }
 
   function moduleTypeName(t) {
-    var map = { tuya: 'Urządzenie Tuya', devmon: 'Monitoring Tuya', ipmon: 'Monitoring IP', clock: 'Zegar', heating: 'Ogrzewanie', monstatus: 'Status monitoringu' };
+    var map = { tuya: 'Urządzenie Tuya', devmon: 'Monitoring Tuya', ipmon: 'Monitoring IP', clock: 'Zegar', heating: 'Ogrzewanie', monstatus: 'Status monitoringu', photo: 'Zdjęcie' };
     return map[t] || t;
   }
 
@@ -3533,6 +3555,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     if ($('modTuyaFields')) $('modTuyaFields').hidden = t !== 'tuya';
     if ($('modIpFields')) $('modIpFields').hidden = t !== 'ipmon';
     if ($('modDevMonFields')) $('modDevMonFields').hidden = t !== 'devmon';
+    if ($('modPhotoFields')) $('modPhotoFields').hidden = t !== 'photo';
     var editTuya = t === 'tuya' && !!editingModuleId && !!moduleEditCritical;
     var unlock = $('modDevUnlock') && $('modDevUnlock').checked;
     if ($('modTuyaUnlockWrap')) $('modTuyaUnlockWrap').hidden = !editTuya;
@@ -3556,6 +3579,41 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     if ($('modDevDp')) $('modDevDp').value = moduleEditCritical.modDevDp;
   }
 
+  function setPhotoPreview(photo) {
+    var box = $('modPhotoPreview'), img = $('modPhotoPreviewImg');
+    if (!box || !img) return;
+    if (photo) {
+      img.src = '/api/photos/' + encodeURIComponent(photo) + '?v=' + Date.now();
+      box.hidden = false;
+    } else {
+      img.removeAttribute('src');
+      box.hidden = true;
+    }
+  }
+
+  function uploadModulePhoto(file, cb) {
+    var maxBytes = 3 * 1024 * 1024;
+    function send(dataUrl) {
+      api('/api/photos', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ data: dataUrl }) })
+        .then(function (j) { cb(null, j.photo); })
+        .catch(function (e) { cb(e); });
+    }
+    var reader = new FileReader();
+    reader.onload = function () {
+      var dataUrl = String(reader.result || '');
+      if (file.size <= maxBytes && dataUrlBytes(dataUrl) <= maxBytes) { send(dataUrl); return; }
+      compressImageToDataUrl(file, maxBytes - 64 * 1024, function (err, out) {
+        if (err || !out || dataUrlBytes(out) > maxBytes) {
+          cb(err || new Error('Nie udało się zmniejszyć zdjęcia poniżej 3 MB.'));
+          return;
+        }
+        send(out);
+      });
+    };
+    reader.onerror = function () { cb(new Error('Nie udało się odczytać pliku.')); };
+    reader.readAsDataURL(file);
+  }
+
   function resetModuleForm() {
     editingModuleId = null;
     moduleEditCritical = null;
@@ -3573,6 +3631,12 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     if ($('modMonIp')) $('modMonIp').checked = true;
     if ($('modMonData')) $('modMonData').checked = true;
     if ($('modMonEnabled')) $('modMonEnabled').checked = true;
+    if ($('modPhotoValue')) $('modPhotoValue').value = '';
+    if ($('modPhotoFile')) $('modPhotoFile').value = '';
+    if ($('modPhotoFit')) $('modPhotoFit').value = 'cover';
+    if ($('modPhotoRemove')) $('modPhotoRemove').checked = false;
+    if ($('modPhotoPreview')) $('modPhotoPreview').hidden = true;
+    if ($('modPhotoPreviewImg')) $('modPhotoPreviewImg').removeAttribute('src');
     fillDevMonSelect('');
     if ($('btnSaveModule')) $('btnSaveModule').textContent = 'Zapisz moduł';
     if ($('btnCancelModule')) $('btnCancelModule').hidden = true;
@@ -3659,6 +3723,13 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
         $('modMonData').checked = m.device.monitor_data !== false;
         $('modMonEnabled').checked = m.device.monitor_enabled !== false;
       }
+    } else if (m.type === 'photo') {
+      var pcfg = m.config || {};
+      if ($('modPhotoValue')) $('modPhotoValue').value = pcfg.photo || '';
+      if ($('modPhotoFit')) $('modPhotoFit').value = pcfg.fit === 'contain' ? 'contain' : 'cover';
+      if ($('modPhotoRemove')) $('modPhotoRemove').checked = false;
+      if ($('modPhotoFile')) $('modPhotoFile').value = '';
+      setPhotoPreview(pcfg.photo || '');
     }
     syncModuleForm();
     $('btnSaveModule').textContent = 'Zapisz zmiany';
@@ -3686,6 +3757,21 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
   function saveModule() {
     var typ = $('modType').value;
     var name = $('modName').value.trim();
+    if (typ === 'photo') {
+      var pfile = $('modPhotoFile') && $('modPhotoFile').files && $('modPhotoFile').files[0];
+      if (pfile) {
+        showMsg($('modInfo'), 'Przesyłam zdjęcie…', true);
+        uploadModulePhoto(pfile, function (err, photo) {
+          if (err) { showMsg($('modInfo'), err.message, false); return; }
+          if ($('modPhotoValue')) $('modPhotoValue').value = photo;
+          if ($('modPhotoFile')) $('modPhotoFile').value = '';
+          if ($('modPhotoRemove')) $('modPhotoRemove').checked = false;
+          setPhotoPreview(photo);
+          saveModule();
+        });
+        return;
+      }
+    }
     var body = { type: typ, name: name, config: {} };
     if (editingModuleId) body.id = editingModuleId;
     if (typ === 'tuya') {
@@ -3718,6 +3804,9 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
         monitor_data: !!$('modMonData').checked,
         monitor_enabled: !!$('modMonEnabled').checked
       };
+    } else if (typ === 'photo') {
+      var photoVal = ($('modPhotoRemove') && $('modPhotoRemove').checked) ? '' : ($('modPhotoValue') ? $('modPhotoValue').value : '');
+      body.config = { photo: photoVal, fit: $('modPhotoFit') ? $('modPhotoFit').value : 'cover' };
     }
     api('/api/modules', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       .then(function (j) {
@@ -3738,7 +3827,8 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     ipmon: [['ip_state', 'ip_state'], ['ip_ok', 'ip_ok'], ['ip_ms', 'ip_ms'], ['problem', 'problem'], ['method', 'method']],
     clock: [['time', 'time'], ['hour', 'hour'], ['minute', 'minute'], ['weekday', 'weekday']],
     heating: [['online', 'online'], ['temp_c', 'temp_c'], ['heating', 'heating'], ['heat_on_c', 'heat_on_c'], ['heat_off_c', 'heat_off_c']],
-    monstatus: [['ok', 'ok'], ['problems', 'problems'], ['problem', 'problem']]
+    monstatus: [['ok', 'ok'], ['problems', 'problems'], ['problem', 'problem']],
+    photo: [['ok', 'ok'], ['problem', 'problem']]
   };
   var FIELD_ENUMS = {
     on: [['true', 'true (włączone)'], ['false', 'false (wyłączone)']],
@@ -4520,6 +4610,18 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
           '<div class="ctlbar"><span class="sumlink" role="button" tabindex="0" data-heat-details="1">Szczegóły &rsaquo;</span>' +
           '<button class="act" type="button" data-heat-panel="1">Panel ogrzewania &rsaquo;</button></div>' +
           '<span class="tile-resize" title="Zmień rozmiar"></span></div>';
+      } else if (m.type === 'photo') {
+        var pcfg = m.config || {};
+        var ph = pcfg.photo || '';
+        var phOk = !!ph && st.ok !== false;
+        var phCls = pcfg.fit === 'contain' ? ' contain' : '';
+        var phUrl = ph ? ('/api/photos/' + encodeURIComponent(ph) + '?v=' + encodeURIComponent(ph)) : '';
+        html += '<div class="card mod-screen-card photo-card" data-screen-mod="' + esc(m.id) + '">' +
+          '<div class="row"><div class="name">' + esc(m.name) + '</div><span class="tile-tools"><span class="badge ' + (disabledMod ? 'off' : (phOk ? 'online' : 'err')) + '">' + (disabledMod ? 'WYŁĄCZONY' : (phOk ? 'OK' : 'BRAK ZDJĘCIA')) + '</span><span class="tile-grip" title="Przeciągnij moduł">&#8942;&#8942;</span></span></div>' +
+          (phOk
+            ? '<div class="photo-wrap"><a class="photo-link" href="' + esc(phUrl) + '" target="_blank" rel="noopener" title="Otwórz zdjęcie"><img class="photo-img' + phCls + '" src="' + esc(phUrl) + '" alt="' + esc(m.name) + '" draggable="false"></a></div>'
+            : '<div class="photo-empty">Brak zdjęcia — dodaj plik w Ustawieniach.</div>') +
+          '<span class="tile-resize" title="Zmień rozmiar"></span></div>';
       } else if (m.type === 'monstatus') {
         var mOk = st.ok !== false && !st.problem && !disabledMod;
         html += '<div class="card monitor-card mod-screen-card" data-screen-mod="' + esc(m.id) + '">' +
@@ -4802,6 +4904,35 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
   $('modDevUnlock').addEventListener('change', function () {
     if (!this.checked) restoreTuyaCriticalFields();
     syncModuleForm();
+  });
+  $('modPhotoFile').addEventListener('change', function () {
+    var file = this.files && this.files[0];
+    if (!file) return;
+    if ($('modPhotoRemove')) $('modPhotoRemove').checked = false;
+    var reader = new FileReader();
+    reader.onload = function () {
+      var box = $('modPhotoPreview'), img = $('modPhotoPreviewImg');
+      if (img && box) { img.src = String(reader.result || ''); box.hidden = false; }
+    };
+    reader.onerror = function () { showMsg($('modInfo'), 'Nie udało się odczytać pliku.', false); };
+    reader.readAsDataURL(file);
+  });
+  $('modPhotoRemove').addEventListener('change', function () {
+    if (this.checked) {
+      if ($('modPhotoPreview')) $('modPhotoPreview').hidden = true;
+    } else {
+      var file = $('modPhotoFile') && $('modPhotoFile').files && $('modPhotoFile').files[0];
+      if (file) {
+        var reader = new FileReader();
+        reader.onload = function () {
+          var box = $('modPhotoPreview'), img = $('modPhotoPreviewImg');
+          if (img && box) { img.src = String(reader.result || ''); box.hidden = false; }
+        };
+        reader.readAsDataURL(file);
+      } else {
+        setPhotoPreview($('modPhotoValue') ? $('modPhotoValue').value : '');
+      }
+    }
   });
   $('btnNewModule').addEventListener('click', function () {
     resetModuleForm();
