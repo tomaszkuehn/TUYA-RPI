@@ -23,7 +23,7 @@ except ImportError:
 import tuya_proto
 from tuya_proto import TuyaClient, TuyaError, energy_from_dps
 
-VERSION = "0.6.0"
+VERSION = "0.6.1"
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(BASE_DIR, "web")
 DATA_DIR = os.environ.get("TUYA_DATA_DIR", os.path.join(BASE_DIR, "data"))
@@ -1536,7 +1536,7 @@ def control_device(dev, action, value):
     return out
 
 
-MODULE_TYPES = ("tuya", "devmon", "ipmon", "clock", "heating", "monstatus", "photo")
+MODULE_TYPES = ("tuya", "devmon", "ipmon", "clock", "heating", "monstatus", "photo", "camera")
 RULE_OPS = ("eq", "ne", "gt", "lt", "ge", "le", "truthy", "falsy")
 RULE_ACTIONS = ("on", "off", "toggle")
 
@@ -1780,6 +1780,10 @@ def _module_state_for(m, st_by_dev, ss, now):
         p = _photo_path(cfg.get("photo"))
         ok = bool(p and os.path.exists(p))
         return {"ok": ok, "problem": not ok, "photo": cfg.get("photo") or ""}
+    if typ == "camera":
+        url = str(cfg.get("url") or "").strip()
+        ok = bool(url and re.match(r"^https?://", url, re.I))
+        return {"ok": ok, "problem": not ok, "url": url}
     return {"problem": False}
 
 
@@ -2177,7 +2181,7 @@ def normalize_screen(raw):
 def save_module_from_post(data):
     typ = str(data.get("type") or "").strip().lower()
     if typ not in MODULE_TYPES:
-        raise ValueError("typ modułu musi być tuya, devmon, ipmon, clock, heating, monstatus lub photo")
+        raise ValueError("typ modułu musi być tuya, devmon, ipmon, clock, heating, monstatus, photo lub camera")
     cfg = data.get("config") if isinstance(data.get("config"), dict) else {}
     if not cfg:
         for k in ("device_id", "monitor_id", "name", "ip", "key", "local_key", "id", "gwId", "version", "dp",
@@ -2278,6 +2282,30 @@ def save_module_from_post(data):
             fit = "cover"
         mod_name = name or "Zdjęcie"
         mod_cfg = {"photo": photo, "fit": fit}
+    elif typ == "camera":
+        req_id = str(data.get("id") or "").strip()
+        if req_id.startswith("camera:") and re.match(r"^camera:[0-9A-Za-z_\-]+$", req_id):
+            mid = req_id
+        else:
+            mid = "camera:" + uuid.uuid4().hex[:10]
+        url = str(cfg.get("url") or "").strip()
+        if len(url) > 2000:
+            raise ValueError("adres kamery jest za długi")
+        if url and not re.match(r"^https?://", url, re.I):
+            raise ValueError("adres kamery musi zaczynać się od http:// lub https://")
+        try:
+            refresh = int(float(cfg.get("refresh") or 0))
+        except Exception:
+            refresh = 0
+        if refresh < 0:
+            refresh = 0
+        if refresh > 3600:
+            refresh = 3600
+        fit = str(cfg.get("fit") or "cover").strip().lower()
+        if fit not in ("cover", "contain"):
+            fit = "cover"
+        mod_name = name or "Kamera"
+        mod_cfg = {"url": url, "refresh": refresh, "fit": fit}
     else:
         mid = typ
         defaults = {"clock": "Zegar", "heating": "Ogrzewanie", "monstatus": "Status monitoringu"}

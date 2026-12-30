@@ -535,6 +535,13 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
 .photo-card .photo-img { width: 100%; height: 100%; display: block; object-fit: cover; }
 .photo-card .photo-img.contain { object-fit: contain; }
 .photo-card .photo-empty { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; min-height: 60px; margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; padding: 8px; }
+.camera-card { display: flex; flex-direction: column; }
+.camera-card .camera-wrap { position: relative; flex: 1 1 auto; height: 180px; min-height: 60px; margin-top: 10px; border-radius: 8px; overflow: hidden; background: #000; }
+#screenDash.screen-free .camera-card .camera-wrap { height: auto; }
+.camera-card .camera-link { position: absolute; inset: 0; display: block; cursor: zoom-in; }
+.camera-card .camera-img { width: 100%; height: 100%; display: block; object-fit: cover; background: #000; }
+.camera-card .camera-img.contain { object-fit: contain; }
+.camera-card .camera-empty { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; min-height: 60px; margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; padding: 8px; }
 .mod-screen-card .scr-clock-time { font-size: 34px; font-weight: 700; letter-spacing: 1px; }
 .mod-screen-card .scr-clock-date { color: var(--muted); font-size: 13px; margin-top: 4px; }
 .mod-screen-card .scr-clock-day { color: var(--muted); font-size: 13px; }
@@ -679,7 +686,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     <div id="adminPanelModules" hidden>
       <div class="card">
         <h2>Dodaj / edytuj moduł</h2>
-        <p class="muted">Moduł to funkcja systemu: urządzenie Tuya (sterowanie i odczyt parametrów), monitoring IP, monitoring urządzenia Tuya, zegar, ogrzewanie lub zdjęcie.</p>
+        <p class="muted">Moduł to funkcja systemu: urządzenie Tuya (sterowanie i odczyt parametrów), monitoring IP, monitoring urządzenia Tuya, zegar, ogrzewanie, zdjęcie lub podgląd kamery.</p>
         <div class="formgrid">
           <label class="field">Typ modułu
             <select id="modType">
@@ -690,6 +697,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
               <option value="heating">Ogrzewanie</option>
               <option value="monstatus">Status monitoringu (zielony/czerwony)</option>
               <option value="photo">Zdjęcie (plik graficzny na ekranie)</option>
+              <option value="camera">Podgląd kamery (MJPEG / zdjęcia)</option>
             </select>
           </label>
           <label class="field">Nazwa modułu
@@ -756,6 +764,21 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
           </label>
           <label class="field" style="flex-direction:row;align-items:center;gap:8px"><input id="modPhotoRemove" type="checkbox"> Usuń zdjęcie</label>
           <div id="modPhotoPreview" style="grid-column:1/-1;margin-top:2px" hidden><img id="modPhotoPreviewImg" alt="" style="max-width:280px;max-height:160px;border-radius:8px;display:block"></div>
+        </div>
+        <div id="modCameraFields" class="formgrid" style="margin-top:12px" hidden>
+          <label class="field" style="grid-column:1/-1">Adres podglądu (MJPEG lub zdjęcie JPEG)
+            <input id="modCamUrl" type="text" autocomplete="off" placeholder="http://192.168.1.50/video">
+          </label>
+          <label class="field">Odświeżanie zdjęcia (s)
+            <input id="modCamRefresh" type="number" min="0" max="3600" value="0" autocomplete="off">
+          </label>
+          <label class="field">Dopasowanie obrazu
+            <select id="modCamFit">
+              <option value="cover">Wypełnij kafelek (może przyciąć)</option>
+              <option value="contain">Dopasuj cały obraz</option>
+            </select>
+          </label>
+          <p class="muted" style="grid-column:1/-1;margin:0">0 = strumień MJPEG bez przeładowywania; większa wartość = odświeżanie zdjęcia co podaną liczbę sekund.</p>
         </div>
         <div class="toolbar" style="margin-top:14px;margin-bottom:0">
           <button id="btnNewModule" class="act" type="button">Nowy moduł</button>
@@ -3518,7 +3541,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
   }
 
   function moduleTypeName(t) {
-    var map = { tuya: 'Urządzenie Tuya', devmon: 'Monitoring Tuya', ipmon: 'Monitoring IP', clock: 'Zegar', heating: 'Ogrzewanie', monstatus: 'Status monitoringu', photo: 'Zdjęcie' };
+    var map = { tuya: 'Urządzenie Tuya', devmon: 'Monitoring Tuya', ipmon: 'Monitoring IP', clock: 'Zegar', heating: 'Ogrzewanie', monstatus: 'Status monitoringu', photo: 'Zdjęcie', camera: 'Podgląd kamery' };
     return map[t] || t;
   }
 
@@ -3556,6 +3579,7 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     if ($('modIpFields')) $('modIpFields').hidden = t !== 'ipmon';
     if ($('modDevMonFields')) $('modDevMonFields').hidden = t !== 'devmon';
     if ($('modPhotoFields')) $('modPhotoFields').hidden = t !== 'photo';
+    if ($('modCameraFields')) $('modCameraFields').hidden = t !== 'camera';
     var editTuya = t === 'tuya' && !!editingModuleId && !!moduleEditCritical;
     var unlock = $('modDevUnlock') && $('modDevUnlock').checked;
     if ($('modTuyaUnlockWrap')) $('modTuyaUnlockWrap').hidden = !editTuya;
@@ -3637,6 +3661,9 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     if ($('modPhotoRemove')) $('modPhotoRemove').checked = false;
     if ($('modPhotoPreview')) $('modPhotoPreview').hidden = true;
     if ($('modPhotoPreviewImg')) $('modPhotoPreviewImg').removeAttribute('src');
+    if ($('modCamUrl')) $('modCamUrl').value = '';
+    if ($('modCamRefresh')) $('modCamRefresh').value = '0';
+    if ($('modCamFit')) $('modCamFit').value = 'cover';
     fillDevMonSelect('');
     if ($('btnSaveModule')) $('btnSaveModule').textContent = 'Zapisz moduł';
     if ($('btnCancelModule')) $('btnCancelModule').hidden = true;
@@ -3730,6 +3757,11 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
       if ($('modPhotoRemove')) $('modPhotoRemove').checked = false;
       if ($('modPhotoFile')) $('modPhotoFile').value = '';
       setPhotoPreview(pcfg.photo || '');
+    } else if (m.type === 'camera') {
+      var ccfg = m.config || {};
+      if ($('modCamUrl')) $('modCamUrl').value = ccfg.url || '';
+      if ($('modCamRefresh')) $('modCamRefresh').value = ccfg.refresh || 0;
+      if ($('modCamFit')) $('modCamFit').value = ccfg.fit === 'contain' ? 'contain' : 'cover';
     }
     syncModuleForm();
     $('btnSaveModule').textContent = 'Zapisz zmiany';
@@ -3807,6 +3839,13 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     } else if (typ === 'photo') {
       var photoVal = ($('modPhotoRemove') && $('modPhotoRemove').checked) ? '' : ($('modPhotoValue') ? $('modPhotoValue').value : '');
       body.config = { photo: photoVal, fit: $('modPhotoFit') ? $('modPhotoFit').value : 'cover' };
+    } else if (typ === 'camera') {
+      var camRefresh = Math.max(0, Math.min(3600, Math.round(Number($('modCamRefresh') ? $('modCamRefresh').value : 0) || 0)));
+      body.config = {
+        url: $('modCamUrl') ? $('modCamUrl').value.trim() : '',
+        refresh: camRefresh,
+        fit: $('modCamFit') ? $('modCamFit').value : 'cover'
+      };
     }
     api('/api/modules', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       .then(function (j) {
@@ -3828,7 +3867,8 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     clock: [['time', 'time'], ['hour', 'hour'], ['minute', 'minute'], ['weekday', 'weekday']],
     heating: [['online', 'online'], ['temp_c', 'temp_c'], ['heating', 'heating'], ['heat_on_c', 'heat_on_c'], ['heat_off_c', 'heat_off_c']],
     monstatus: [['ok', 'ok'], ['problems', 'problems'], ['problem', 'problem']],
-    photo: [['ok', 'ok'], ['problem', 'problem']]
+    photo: [['ok', 'ok'], ['problem', 'problem']],
+    camera: [['ok', 'ok'], ['problem', 'problem']]
   };
   var FIELD_ENUMS = {
     on: [['true', 'true (włączone)'], ['false', 'false (wyłączone)']],
@@ -4540,11 +4580,101 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
     return '-';
   }
 
+  function clearCameraTimers(root) {
+    if (!root) return;
+    var imgs = root.querySelectorAll('.camera-img');
+    for (var i = 0; i < imgs.length; i++) {
+      if (imgs[i]._camTimer) { clearInterval(imgs[i]._camTimer); imgs[i]._camTimer = null; }
+    }
+  }
+
+  function applyCameraBadge(img, state) {
+    var card = img && img.closest ? img.closest('[data-screen-mod]') : null;
+    if (!card) return;
+    var badge = card.querySelector('[data-camera-badge]');
+    if (!badge) return;
+    if (state === 'ok') { badge.className = 'badge online'; badge.textContent = 'ONLINE'; }
+    else if (state === 'err') { badge.className = 'badge err'; badge.textContent = 'BRAK SYGNAŁU'; }
+    else { badge.className = 'badge'; badge.textContent = 'PODGLĄD'; }
+  }
+
+  function attachCameraHandlers(img) {
+    img.onload = function () {
+      img.setAttribute('data-cam-state', 'ok');
+      applyCameraBadge(img, 'ok');
+    };
+    img.onerror = function () {
+      img.setAttribute('data-cam-state', 'err');
+      applyCameraBadge(img, 'err');
+    };
+  }
+
+  function setupCameraCards(box, prev) {
+    prev = prev || {};
+    var used = {};
+    var wraps = box.querySelectorAll('.camera-wrap');
+    for (var w = 0; w < wraps.length; w++) {
+      var wrap = wraps[w];
+      var card = wrap.closest('[data-screen-mod]');
+      if (!card) continue;
+      var key = card.getAttribute('data-screen-mod');
+      var url = wrap.getAttribute('data-camera-url') || '';
+      var refresh = Number(wrap.getAttribute('data-camera-refresh') || 0);
+      if (!url) continue;
+      var link = wrap.querySelector('.camera-link') || wrap;
+      var fit = wrap.getAttribute('data-camera-fit') === 'contain' ? ' contain' : '';
+      var old = prev[key];
+      var img = null;
+      if (old && old.getAttribute('data-camera-url') === url && Number(old.getAttribute('data-camera-refresh') || 0) === refresh) {
+        img = old;
+        used[key] = true;
+        if (img.parentNode) img.parentNode.removeChild(img);
+        img.className = 'camera-img' + fit;
+        attachCameraHandlers(img);
+      } else {
+        if (old && old._camTimer) { clearInterval(old._camTimer); old._camTimer = null; }
+        img = document.createElement('img');
+        img.className = 'camera-img' + fit;
+        img.alt = '';
+        img.draggable = false;
+        img.setAttribute('data-camera-url', url);
+        img.setAttribute('data-camera-refresh', String(refresh));
+        img.setAttribute('data-cam-state', 'loading');
+        attachCameraHandlers(img);
+        var firstUrl = url;
+        if (refresh > 0) firstUrl += (firstUrl.indexOf('?') >= 0 ? '&' : '?') + '_t=' + Date.now();
+        img.src = firstUrl;
+      }
+      link.appendChild(img);
+      if (refresh > 0) {
+        if (!img._camTimer) {
+          img._camTimer = setInterval(function (image) {
+            return function () {
+              var u = image.getAttribute('data-camera-url') || '';
+              if (!u) return;
+              image.src = u + (u.indexOf('?') >= 0 ? '&' : '?') + '_t=' + Date.now();
+            };
+          }(img), refresh * 1000);
+        }
+      } else if (img._camTimer) {
+        clearInterval(img._camTimer);
+        img._camTimer = null;
+      }
+      applyCameraBadge(img, img.getAttribute('data-cam-state') || 'loading');
+    }
+    Object.keys(prev).forEach(function (k) {
+      if (used[k]) return;
+      var o = prev[k];
+      if (o && o._camTimer) { clearInterval(o._camTimer); o._camTimer = null; }
+    });
+  }
+
   function renderScreenInto(box, scr) {
     if (!box) return;
-    if (!scr) { box.innerHTML = '<div class="empty">Wybierz ekran.</div>'; return; }
+    if (!scr) { clearCameraTimers(box); box.innerHTML = '<div class="empty">Wybierz ekran.</div>'; return; }
     var ids = scr.modules || [];
     if (!ids.length) {
+      clearCameraTimers(box);
       box.innerHTML = '<div class="empty">Ten ekran nie ma żadnych modułów. Dodaj je w Ustawienia -> Ekrany.</div>';
       return;
     }
@@ -4622,6 +4752,21 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
             ? '<div class="photo-wrap"><a class="photo-link" href="' + esc(phUrl) + '" target="_blank" rel="noopener" title="Otwórz zdjęcie"><img class="photo-img' + phCls + '" src="' + esc(phUrl) + '" alt="' + esc(m.name) + '" draggable="false"></a></div>'
             : '<div class="photo-empty">Brak zdjęcia — dodaj plik w Ustawieniach.</div>') +
           '<span class="tile-resize" title="Zmień rozmiar"></span></div>';
+      } else if (m.type === 'camera') {
+        var ccfg = m.config || {};
+        var camUrl = String(ccfg.url || '').trim();
+        var camRefresh = Math.max(0, Math.min(3600, Math.round(Number(ccfg.refresh || 0) || 0)));
+        var camFit = ccfg.fit === 'contain' ? 'contain' : 'cover';
+        var camOk = !!camUrl && /^https?:\/\//i.test(camUrl);
+        var camBadge = 'PODGLĄD', camBadgeCls = '';
+        if (disabledMod) { camBadge = 'WYŁĄCZONY'; camBadgeCls = 'off'; }
+        else if (!camOk) { camBadge = 'BRAK ADRESU'; camBadgeCls = 'err'; }
+        html += '<div class="card mod-screen-card camera-card" data-screen-mod="' + esc(m.id) + '">' +
+          '<div class="row"><div class="name">' + esc(m.name) + '</div><span class="tile-tools"><span class="badge ' + camBadgeCls + '" data-camera-badge="1">' + camBadge + '</span><span class="tile-grip" title="Przeciągnij moduł">&#8942;&#8942;</span></span></div>' +
+          ((!disabledMod && camOk)
+            ? '<div class="camera-wrap" data-camera-url="' + esc(camUrl) + '" data-camera-refresh="' + camRefresh + '" data-camera-fit="' + camFit + '"><a class="camera-link" href="' + esc(camUrl) + '" target="_blank" rel="noopener" title="Otwórz podgląd w nowej karcie"></a></div>'
+            : '<div class="camera-empty">' + (disabledMod ? 'Moduł wyłączony.' : 'Brak adresu podglądu — ustaw go w Ustawieniach.') + '</div>') +
+          '<span class="tile-resize" title="Zmień rozmiar"></span></div>';
       } else if (m.type === 'monstatus') {
         var mOk = st.ok !== false && !st.problem && !disabledMod;
         html += '<div class="card monitor-card mod-screen-card" data-screen-mod="' + esc(m.id) + '">' +
@@ -4632,7 +4777,14 @@ button.act.cancel { border-color: var(--warn); color: var(--warn); }
       }
     });
     if (!html) html = '<div class="empty">Wybrane moduły nie istnieją. Odśwież ekran w Ustawieniach.</div>';
+    var prevCams = {};
+    var oldCamImgs = box.querySelectorAll('.camera-img[data-camera-url]');
+    for (var oc = 0; oc < oldCamImgs.length; oc++) {
+      var ocCard = oldCamImgs[oc].closest ? oldCamImgs[oc].closest('[data-screen-mod]') : null;
+      if (ocCard) prevCams[ocCard.getAttribute('data-screen-mod')] = oldCamImgs[oc];
+    }
     box.innerHTML = html;
+    setupCameraCards(box, prevCams);
     var btns = box.querySelectorAll('button[data-screen-toggle]');
     for (var b = 0; b < btns.length; b++) {
       (function (btn) {
